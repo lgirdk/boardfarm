@@ -95,3 +95,14 @@ async def test_browse_picks_file(user, tmp_path, monkeypatch):
     await user.should_see("inv.json")
     user.find("inv.json").trigger("dblclick")
     await user.should_see(str(sub / "inv.json"))
+
+
+async def test_remove_clears_unresolved_settings_entry(user, example_inv):
+    get_state().store.add_inventory(example_inv)
+    odd = example_inv.parent / "sub" / ".." / example_inv.name
+    get_state().settings.inventories.append(str(odd))
+    get_state().save()
+    await user.open("/inventory")
+    user.find(kind=ui.button, content="close").click()
+    await user.should_not_see("Boards: prplos-docker-1")
+    assert load_settings(settings_path()).inventories == []

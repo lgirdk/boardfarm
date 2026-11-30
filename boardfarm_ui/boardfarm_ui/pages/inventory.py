@@ -104,6 +104,7 @@ def page() -> None:
         content.refresh()
 
     def remove(kind: str, path: Path) -> None:
+        path = path.resolve()
         if kind == "inventory":
             store.remove_inventory(path)
             paths = state.settings.inventories
