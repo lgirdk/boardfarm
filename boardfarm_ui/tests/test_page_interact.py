@@ -165,6 +165,8 @@ async def test_bad_plugin_args_rejected(user, loaded_store):
     user.find("Plugin args").type("not-a-pair")
     user.find("Deploy").click()
     await user.should_see("key=value")
+    # the placeholder says key=value too: the error must be a notification
+    await wait_until(lambda: any("key=value" in m for m in user.notify.messages))
     assert get_state().deployment.state is DeployState.IDLE
 
 
@@ -287,10 +289,8 @@ async def test_shell_makes_terminals_view_only(user, loaded_store, cat):
     await wait_until(lambda: shell.is_open)
     await user.should_see("Python shell is open — terminals are view-only", retries=20)
     user.find(kind=ui.tab, content="dut/console").click()
-    user.find("Take control").click()
-    await wait_until(  # the refusal reason
-        lambda: "Python shell is open" in user.notify.messages
-    )
+    await wait_until(lambda: _mode(user) == ["held by Python shell"])
+    assert _enabled(user, "Take control") == [False]
     assert not deployment.consoles.get(
         deployment.runtime.device_manager, "dut", "console"
     ).controlled
@@ -314,6 +314,31 @@ async def test_terminal_route_renders_console(user, loaded_store, cat):
     await user.should_see("Open shell")
     await deployment.release()
     await wait_until(lambda: not _pumps())  # every page's streams ended
+
+
+@pytest.mark.usefixtures("_no_leaked_threads")
+async def test_shell_popout_after_release_is_retired(user, loaded_store, cat):
+    deployment = await _deploy_with_console(user, cat)
+    await user.open("/interact/shell")
+    shell = deployment.shell()
+    await deployment.release()
+    await user.should_see("Deployment released", retries=20)
+    await wait_until(lambda: _mode(user) == ["released"])
+    assert _enabled(user, "Open shell") == [False]
+    user.find("Open shell").click()  # disabled: nothing happens
+    await asyncio.sleep(0.2)
+    assert not shell.is_open
+    assert not [t for t in threading.enumerate() if t.name.startswith("pyshell-")]
+
+
+@pytest.mark.usefixtures("_no_leaked_threads")
+async def test_console_popout_after_release_is_closed(user, loaded_store, cat):
+    deployment = await _deploy_with_console(user, cat)
+    await user.open("/interact/terminal/dut/console")
+    await deployment.release()
+    await user.should_see("Deployment released", retries=20)
+    await wait_until(lambda: _mode(user) == ["console closed"])
+    assert _enabled(user, "Take control") == [False]
 
 
 async def test_terminal_route_unknown_console(user, loaded_store, cat):

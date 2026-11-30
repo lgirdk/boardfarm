@@ -349,6 +349,44 @@ async def test_registry_caches_bridges_and_closes_all(cat, cat2, q):
     await reg.close_all()
 
 
+async def test_shell_reopens_after_a_user_close(q):
+    shell = ShellBridge({"x": 41}, q, asyncio.get_running_loop())
+    for _ in range(2):
+        await shell.open()
+        assert shell.is_open and not shell.retired
+        await shell.close()
+        assert not shell.is_open and not q.holds.is_held(ALL)
+
+
+async def test_shell_retired_by_close_all_refuses_to_open(cat, q):
+    dm = _DeviceManager({"dut": _Device({"console": cat})})
+    reg = ConsoleRegistry(q, asyncio.get_running_loop())
+    console = reg.get(dm, "dut", "console")
+    shell = reg.shell(lambda: {"x": 1})
+    await reg.close_all()  # what a deployment release does
+    assert shell.retired and console.closed
+    with pytest.raises(ControlRefused, match="released"):
+        await shell.open()
+    assert not shell.is_open and not q.holds.is_held(ALL)
+    assert not [t for t in threading.enumerate() if t.name.startswith("pyshell-")]
+    with pytest.raises(ControlRefused, match="closed"):
+        await console.take_control()
+
+
+async def test_console_reports_shell_hold(cat, q):
+    loop = asyncio.get_running_loop()
+    console = ConsoleBridge("dut", "console", cat, q, loop)
+    shell = ShellBridge({}, q, loop)
+    assert not console.shell_open
+    await shell.open()
+    try:
+        assert console.shell_open
+    finally:
+        await shell.close()
+    assert not console.shell_open
+    await console.close()
+
+
 def test_build_shell_namespace_binds_devices(fake_runtime):
     ns = build_shell_namespace(fake_runtime)
     assert ns["board"] is fake_runtime.devices["board"]

@@ -172,16 +172,20 @@ def _console_toolbar(term: _Terminal, bridge: ConsoleBridge, *, controllable: bo
             )
 
     def update() -> None:
-        if bridge.dead:
+        gone = bridge.dead or bridge.closed
+        blocked = not gone and not bridge.controlled and bridge.shell_open
+        if gone:
             text = "console closed"
         elif bridge.controlled:
             text = "control"
+        elif taking[0]:
+            text = "waiting for the device"
         else:
-            text = "waiting for the device" if taking[0] else "view"
+            text = "held by Python shell" if blocked else "view"
         if mode.text != text:
             mode.set_text(text)
         if take is not None and release is not None:
-            take.set_enabled(not (bridge.dead or bridge.controlled or taking[0]))
+            take.set_enabled(not (gone or blocked or bridge.controlled or taking[0]))
             release.set_enabled(bridge.controlled or taking[0])
 
     update()
@@ -228,10 +232,15 @@ def _shell_toolbar(term: _Terminal, bridge: ShellBridge) -> None:
         # Opened from another tab after this terminal's stream ended.
         if bridge.is_open and not term.attached:
             term.attach(reset=True)
-        text = "open" if bridge.is_open else ("opening" if opening[0] else "closed")
+        if bridge.retired:
+            text = "released"
+        elif bridge.is_open:
+            text = "open"
+        else:
+            text = "opening" if opening[0] else "closed"
         if mode.text != text:
             mode.set_text(text)
-        open_button.set_enabled(not (bridge.is_open or opening[0]))
+        open_button.set_enabled(not (bridge.retired or bridge.is_open or opening[0]))
         close_button.set_enabled(bridge.is_open or opening[0])
         interrupt.set_enabled(bridge.is_open)
 

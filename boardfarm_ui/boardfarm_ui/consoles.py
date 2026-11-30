@@ -140,6 +140,16 @@ class ConsoleBridge:  # pylint: disable=too-many-instance-attributes
         """Tell whether input typed into this bridge reaches the console."""
         return self._writer is not None
 
+    @property
+    def closed(self) -> bool:
+        """Tell whether :meth:`close` was called (the deployment let go)."""
+        return self._closed
+
+    @property
+    def shell_open(self) -> bool:
+        """Tell whether the Python shell holds the session (control is refused)."""
+        return self._queue.holds.reason(ALL) == _SHELL_HOLD_REASON
+
     def subscribe(self) -> tuple[str, asyncio.Queue[str | None]]:
         """Return the scrollback so far and a queue of what follows.
 
@@ -270,6 +280,8 @@ class ShellBridge:
         :param loop: event loop that owns the subscriber queues
         """
         self.is_open = False
+        # Set for good by retire(): the deployment released this shell.
+        self.retired = False
         self._namespace = namespace
         self._queue = queue
         self._loop = loop
@@ -301,10 +313,14 @@ class ShellBridge:
 
         :param cols: terminal columns
         :param rows: terminal rows
-        :raises ControlRefused: when anything is already held
+        :raises ControlRefused: when the shell was retired or anything is
+            already held
         """
         async with self._lock:
             if self._opening is None and not self.is_open:
+                if self.retired:
+                    msg = "the deployment was released; this shell cannot open"
+                    raise ControlRefused(msg)
                 conflict = self._queue.holds.try_hold(ALL, _SHELL_HOLD_REASON)
                 if conflict is not None:
                     raise ControlRefused(conflict)
@@ -398,6 +414,16 @@ class ShellBridge:
                 self._release()
                 self._output.end()
 
+    async def retire(self) -> None:
+        """Close the shell for good: every later :meth:`open` is refused.
+
+        A plain :meth:`close` lets the shell be opened again; the registry
+        retires it when the deployment is released, so a stale page cannot
+        start a REPL over a released session.
+        """
+        self.retired = True
+        await self.close()
+
     def _on_exit(self, shell: PyShell) -> None:
         # REPL output thread: the REPL ended by itself (exit(), Ctrl+D).
         with contextlib.suppress(RuntimeError):  # the loop has closed
@@ -488,7 +514,7 @@ class ConsoleRegistry:
         return self._shell
 
     async def close_all(self) -> None:
-        """Close every console bridge, then the shell, and forget them all."""
+        """Close every console bridge, then retire the shell, and forget them all."""
         # Closed while still registered: a device hold shared by two of its
         # consoles is kept until the last one lets go.
         for bridge in list(self._consoles.values()):
@@ -496,7 +522,7 @@ class ConsoleRegistry:
         self._consoles.clear()
         shell, self._shell = self._shell, None
         if shell is not None:
-            await shell.close()
+            await shell.retire()
 
     def _release_device(self, device: str) -> None:
         # Another console of the same device may still hold it.

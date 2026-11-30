@@ -11,6 +11,7 @@ from nicegui import ui
 
 from boardfarm_ui import pages
 from boardfarm_ui.app import apply_theme, frame
+from boardfarm_ui.consoles import ShellBridge
 from boardfarm_ui.deployment import (
     DeploymentBusy,
     DeployRequest,
@@ -23,7 +24,7 @@ from boardfarm_ui.widgets.terminal import terminal_view
 if TYPE_CHECKING:
     from boardfarm3.api.console import ConsoleEvent
 
-    from boardfarm_ui.consoles import ConsoleBridge, ShellBridge
+    from boardfarm_ui.consoles import ConsoleBridge
     from boardfarm_ui.deployment import Deployment
 
 _STATE_TOKENS = {
@@ -35,6 +36,7 @@ _STATE_TOKENS = {
 _LOG_LINES = 2000
 _LOG_INTERVAL = 0.5
 _SHELL_BANNER = "Python shell is open — terminals are view-only"
+_RELEASED_BANNER = "Deployment released — reopen from the Interact page"
 _REDIRECT_DELAY = 1.5
 _FULLSCREEN_HEIGHT = "height: calc(100vh - 5rem)"
 _DEVICE_COLUMNS = [
@@ -196,7 +198,7 @@ class _InteractView:
                 "w-full"
             )
             plugin_args = ui.textarea(
-                "Plugin args", placeholder="one name=value per line"
+                "Plugin args", placeholder="one key=value per line"
             ).classes("w-full")
 
             async def deploy() -> None:
@@ -362,8 +364,19 @@ def _not_deployed(message: str) -> None:
 
 
 def _fullscreen(bridge: ConsoleBridge | ShellBridge) -> None:
+    """Show *bridge* alone; say so once the deployment that owns it is released."""
+
+    def released() -> bool:
+        return bridge.retired if isinstance(bridge, ShellBridge) else bridge.closed
+
     with ui.column().classes("w-full p-2 gap-2"):
+        banner = ui.label(_RELEASED_BANNER).classes("font-medium").style(
+            "color: rgb(var(--warning))"
+        )
+        banner.set_visibility(released())
         terminal_view(bridge).style(_FULLSCREEN_HEIGHT)
+    # The widget disables its own controls; this only shows why.
+    ui.timer(_LOG_INTERVAL, lambda: banner.set_visibility(released()))
 
 
 def terminal_page(device: str, console: str) -> None:
