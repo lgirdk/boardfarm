@@ -14,6 +14,7 @@ as soon as the boot job ends; nothing interrupts a running boot.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import traceback
 from dataclasses import dataclass, field
@@ -128,6 +129,11 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
     def on_change(self, cb: Callable[[], None]) -> None:
         """Call *cb* (on the event loop) after every state change."""
         self._callbacks.append(cb)
+
+    def remove_on_change(self, cb: Callable[[], None]) -> None:
+        """Stop calling *cb*; unknown callbacks are ignored."""
+        with contextlib.suppress(ValueError):
+            self._callbacks.remove(cb)
 
     def _set_state(self, state: DeployState) -> None:
         self.state = state

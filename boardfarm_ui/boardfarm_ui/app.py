@@ -46,6 +46,8 @@ def build_app(state: AppState) -> None:
         (pages.HOME, home.page),
         (pages.INVENTORY, inventory.page),
         (pages.INTERACT, interact.page),
+        (pages.TERMINAL, interact.terminal_page),
+        (pages.SHELL, interact.shell_page),
         (pages.RUN, run_tests.page),
         (pages.RESULTS, results.page),
         (pages.SETTINGS, settings.page),

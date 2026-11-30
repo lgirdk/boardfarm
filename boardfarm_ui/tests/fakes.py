@@ -76,6 +76,19 @@ class FakeDeviceManager:
     def get_devices_by_type(self, device_type: type) -> dict[str, Any]:
         return dict(self.devices)
 
+    def get_device_by_name(self, name: str) -> Any:
+        return self.devices[name]
+
+
+class FakeConsoleDevice:
+    """Device stand-in exposing the given consoles as interactive consoles."""
+
+    def __init__(self, **consoles: Any) -> None:
+        self.consoles = consoles
+
+    def get_interactive_consoles(self) -> dict[str, Any]:
+        return dict(self.consoles)
+
 
 class FakeRuntime:
     """RuntimeContext stand-in that records calls instead of touching devices.

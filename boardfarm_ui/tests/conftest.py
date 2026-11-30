@@ -65,3 +65,14 @@ def example_env(tmp_path):
     dest = tmp_path / "boardfarm_env_example.json"
     shutil.copy(_CONFIGS / "boardfarm_env_example.json", dest)
     return dest
+
+
+@pytest.fixture
+def loaded_store(user, example_inv, example_env):
+    """The example inventory and env loaded into the app state's store (needs ``user``)."""
+    from boardfarm_ui.state import get_state  # noqa: PLC0415
+
+    store = get_state().store
+    store.add_inventory(example_inv)
+    store.add_env(example_env)
+    return store

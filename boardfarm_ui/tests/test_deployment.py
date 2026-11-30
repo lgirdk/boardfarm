@@ -181,6 +181,22 @@ async def test_devices_and_shell(tmp_path):
     assert d.devices() == []
 
 
+async def test_remove_on_change_stops_callbacks(tmp_path):
+    seen = []
+    d = Deployment(FakeRuntime().factory)
+
+    def cb():
+        seen.append(d.state)
+
+    d.on_change(cb)
+    d.remove_on_change(cb)
+    d.remove_on_change(cb)  # unknown: ignored
+    await d.deploy(req(tmp_path))
+    await wait_until(lambda: d.state is DeployState.READY)
+    await d.release()
+    assert seen == []
+
+
 async def test_on_change_fires_on_every_transition(tmp_path):
     seen = []
     d = Deployment(FakeRuntime().factory)
