@@ -6,7 +6,7 @@ from argparse import Namespace
 from types import SimpleNamespace
 
 import pytest
-from boardfarm3.api.execution import ExecutionQueue
+from boardfarm3.api.execution import ExecutionQueue, JobState
 from boardfarm3.api.holds import ALL
 
 from boardfarm_ui.consoles import (
@@ -172,6 +172,88 @@ async def test_console_eof_releases_hold(cat, q):
     while await asyncio.wait_for(live.get(), _TIMEOUT) is not None:
         pass
     await br.close()
+
+
+async def _running_job(q, devices):
+    """Submit a job that blocks until the returned gate is set."""
+    gate = threading.Event()
+    job = await q.submit(gate.wait, mode="async", devices=devices)
+    await wait_until(lambda: job.state is JobState.RUNNING)
+    return gate, job
+
+
+def _bridge_threads():
+    return [t for t in threading.enumerate() if t.name.startswith(("terminal-", "pyshell-"))]
+
+
+@pytest.mark.parametrize("abort", ["release", "close", "cancel"])
+async def test_pending_take_control_is_aborted_without_waiting(cat, q, abort):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    gate, job = await _running_job(q, frozenset({"dut"}))
+    try:
+        take = asyncio.create_task(br.take_control())
+        await wait_until(lambda: q.holds.is_held("dut"))
+        if abort == "release":
+            await asyncio.wait_for(br.release_control(), 1)
+        elif abort == "close":
+            await asyncio.wait_for(br.close(), 1)
+        else:
+            take.cancel()
+        if abort == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(take, 1)
+        else:
+            await asyncio.wait_for(take, 1)  # returns quietly
+        assert not q.holds.is_held("dut")
+        gate.set()
+        await wait_until(lambda: job.state is JobState.DONE)
+        await asyncio.sleep(0.1)
+        assert not br.controlled and not _bridge_threads()
+    finally:
+        gate.set()
+        await br.close()
+
+
+@pytest.mark.parametrize("abort", ["close", "cancel"])
+async def test_pending_shell_open_is_aborted_without_waiting(q, abort):
+    shell = ShellBridge({}, q, asyncio.get_running_loop())
+    gate, job = await _running_job(q, frozenset({ALL}))
+    try:
+        opening = asyncio.create_task(shell.open())
+        await wait_until(lambda: q.holds.is_held(ALL))
+        if abort == "close":
+            await asyncio.wait_for(shell.close(), 1)
+        else:
+            opening.cancel()
+        if abort == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(opening, 1)
+        else:
+            await asyncio.wait_for(opening, 1)  # returns quietly
+        assert not q.holds.is_held(ALL)
+        gate.set()
+        await wait_until(lambda: job.state is JobState.DONE)
+        await asyncio.sleep(0.1)
+        assert not shell.is_open and not _bridge_threads()
+    finally:
+        gate.set()
+        await shell.close()
+
+
+async def test_concurrent_take_control_callers_share_one_take(cat, q):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    gate, job = await _running_job(q, frozenset({"dut"}))
+    try:
+        first = asyncio.create_task(br.take_control())
+        second = asyncio.create_task(br.take_control())
+        await asyncio.sleep(0.1)
+        assert not first.done() and not second.done()
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(first, second), _TIMEOUT)
+        assert br.controlled
+    finally:
+        gate.set()
+        await br.close()
 
 
 class _Device:

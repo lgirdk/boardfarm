@@ -75,6 +75,23 @@ class _Output:
         self._fanout.close()
 
 
+async def _await_pending(task: asyncio.Task[None], abort: Callable[[], Any]) -> None:
+    """Wait for a take/open shared by every caller; abort it if *we* give up.
+
+    :param task: the pending take or open
+    :param abort: coroutine function undoing it (release or close)
+    :raises asyncio.CancelledError: when the caller is cancelled (after the
+        take or open has been aborted)
+    """
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        if task.cancelled():
+            return  # aborted by a release or close: not an error
+        await abort()
+        raise
+
+
 class ConsoleBridge:  # pylint: disable=too-many-instance-attributes
     """One device console shared by any number of UI terminals."""
 
@@ -113,6 +130,8 @@ class ConsoleBridge:  # pylint: disable=too-many-instance-attributes
         self._closed = False
         self._reader: _Reader | None = None
         self._writer: _Writer | None = None
+        # The take waiting for the device's running job, while there is one.
+        self._taking: asyncio.Task[None] | None = None
         self._eof_task: asyncio.Task[None] | None = None
         console.add_raw_listener(self._output.append)
 
@@ -136,38 +155,61 @@ class ConsoleBridge:  # pylint: disable=too-many-instance-attributes
     async def take_control(self) -> None:
         """Hold the device, wait for its running job, then attach.
 
+        Concurrent callers share one take. A :meth:`release_control` or
+        :meth:`close` while it waits aborts it at once: the hold goes, no
+        thread starts, and this returns with :attr:`controlled` False.
+        Cancelling the caller aborts it the same way.
+
         :raises ControlRefused: when the console is gone or a conflicting hold
             (the Python shell's) exists
         """
         async with self._lock:
-            if self._holds_device:
-                return
-            if self.dead or self._closed:
-                msg = f"console {self.key} is closed"
-                raise ControlRefused(msg)
-            conflict = self._queue.holds.try_hold(
-                self.device, f"device {self.device} held by a UI terminal"
-            )
-            if conflict is not None:
-                raise ControlRefused(conflict)
-            self._holds_device = True
-            try:
-                await self._queue.wait_idle(frozenset({self.device}))
-            except BaseException:
-                self._holds_device = False
-                self._release_hold(self.device)
-                raise
-            self._reader = _Reader(self._console, on_eof=self._on_eof)
-            self._writer = _Writer(self._console)
+            if self._taking is None and not self.controlled:
+                if self.dead or self._closed:
+                    msg = f"console {self.key} is closed"
+                    raise ControlRefused(msg)
+                conflict = self._queue.holds.try_hold(
+                    self.device, f"device {self.device} held by a UI terminal"
+                )
+                if conflict is not None:
+                    raise ControlRefused(conflict)
+                self._holds_device = True
+                self._taking = self._loop.create_task(self._attach_when_idle())
+            taking = self._taking
+        if taking is not None:
+            await _await_pending(taking, self.release_control)
+
+    async def _attach_when_idle(self) -> None:
+        try:
+            await self._queue.wait_idle(frozenset({self.device}))
+        except asyncio.CancelledError:
+            raise  # whoever cancelled the take drops the hold
+        except Exception:
+            self._taking = None
+            self._holds_device = False
+            self._release_hold(self.device)
+            raise
+        # No await from here on: a release cannot slip in before the threads
+        # exist, and once cancelled this never gets here.
+        self._taking = None
+        self._reader = _Reader(self._console, on_eof=self._on_eof)
+        self._writer = _Writer(self._console)
 
     async def release_control(self) -> None:
-        """Stop the writer, then the reader, then drop the device hold.
+        """Abort a pending take, or stop the writer then the reader; drop the hold.
 
-        Never blocks the loop. Cancelling the caller does not cut it short:
-        nothing may read or write the console once a job may run on it.
+        Never blocks the loop and never waits for a job. Cancelling the
+        caller does not cut it short: nothing may read or write the console
+        once a job may run on it.
         """
+        await asyncio.shield(self._release())
+
+    async def _release(self) -> None:
+        taking, self._taking = self._taking, None
+        if taking is not None:
+            taking.cancel()
         async with self._lock:
-            await asyncio.shield(self._detach())
+            await self._detach()
 
     async def _detach(self) -> None:
         writer, self._writer = self._writer, None
@@ -232,6 +274,8 @@ class ShellBridge:
         self._lock = asyncio.Lock()
         self._shell: PyShell | None = None
         self._holds_all = False
+        # The open waiting for the running job, or attaching, while there is one.
+        self._opening: asyncio.Task[None] | None = None
 
     def subscribe(self) -> tuple[str, asyncio.Queue[str | None]]:
         """Return the scrollback so far and a queue of what follows.
@@ -248,37 +292,61 @@ class ShellBridge:
     async def open(self, cols: int = 80, rows: int = 24) -> None:
         """Hold everything, wait for the running job, then start the REPL.
 
+        Concurrent callers share one open. A :meth:`close` while it waits
+        aborts it at once: ``ALL`` is released, no REPL starts, and this
+        returns with :attr:`is_open` False. Cancelling the caller closes too.
+
         :param cols: terminal columns
         :param rows: terminal rows
         :raises ControlRefused: when anything is already held
         """
         async with self._lock:
-            if self.is_open:
-                return
-            conflict = self._queue.holds.try_hold(ALL, _SHELL_HOLD_REASON)
-            if conflict is not None:
-                raise ControlRefused(conflict)
-            self._holds_all = True
-            shell = PyShell(dict(self._namespace), self._queue)
-            self._shell = shell
-            try:
-                await self._queue.wait_idle(frozenset({ALL}))
-                await self._loop.run_in_executor(
-                    None,
-                    functools.partial(
-                        shell.attach,
-                        cols,
-                        rows,
-                        on_output=self._output.append,
-                        on_exit=functools.partial(self._on_exit, shell),
-                    ),
-                )
-            except BaseException:
-                self._shell = None
-                self._release()
-                raise
-            # The REPL may already have exited (and released) meanwhile.
-            self.is_open = self._shell is shell
+            if self._opening is None and not self.is_open:
+                conflict = self._queue.holds.try_hold(ALL, _SHELL_HOLD_REASON)
+                if conflict is not None:
+                    raise ControlRefused(conflict)
+                self._holds_all = True
+                self._opening = self._loop.create_task(self._start(cols, rows))
+            opening = self._opening
+        if opening is not None:
+            await _await_pending(opening, self.close)
+
+    async def _start(self, cols: int, rows: int) -> None:
+        try:
+            await self._queue.wait_idle(frozenset({ALL}))
+        except asyncio.CancelledError:
+            raise  # close() releases the hold
+        except Exception:
+            self._opening = None
+            self._release()
+            raise
+        shell = PyShell(dict(self._namespace), self._queue)
+        self._shell = shell
+        attach = self._loop.run_in_executor(
+            None,
+            functools.partial(
+                shell.attach,
+                cols,
+                rows,
+                on_output=self._output.append,
+                on_exit=functools.partial(self._on_exit, shell),
+            ),
+        )
+        try:
+            await asyncio.shield(attach)
+        except asyncio.CancelledError:
+            # close() came mid-attach: let the REPL finish starting so that
+            # close() (which waits for this task) can end it.
+            await attach
+            raise
+        except Exception:
+            self._shell = None
+            self._opening = None
+            self._release()
+            raise
+        self._opening = None
+        # The REPL may already have exited (and released) meanwhile.
+        self.is_open = self._shell is shell
 
     def send(self, data: str) -> None:
         """Type *data* into the REPL; Ctrl+C interrupts a running statement."""
@@ -301,13 +369,25 @@ class ShellBridge:
             self._shell.interrupt()
 
     async def close(self) -> None:
-        """End the REPL off the loop, release ``ALL`` and end subscribers."""
+        """Abort a pending open or end the REPL; release ``ALL``; end subscribers.
+
+        Never waits for a job. Cancelling the caller does not cut it short.
+        """
+        await asyncio.shield(self._close())
+
+    async def _close(self) -> None:
+        opening, self._opening = self._opening, None
+        if opening is not None:
+            opening.cancel()
+            # Its outcome was the opener's to report.
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await opening
         async with self._lock:
             shell, self._shell = self._shell, None
             self.is_open = False
             try:
                 if shell is not None:
-                    await asyncio.shield(self._loop.run_in_executor(None, shell.close))
+                    await self._loop.run_in_executor(None, shell.close)
             finally:
                 self._release()
                 self._output.end()
