@@ -62,6 +62,8 @@ class _RunView:
         self.state = state
         self.client = ui.context.client
         self.items: list[TestItem] = []
+        self.files: set[str] = set()
+        self._reading = False
         self.tree: ui.tree | None = None
         self.shown: ActiveRun | None = None
         self.log: ui.log | None = None
@@ -171,8 +173,7 @@ class _RunView:
 
     def _filter(self, event) -> None:
         if self.tree is not None:
-            self.tree._props["filter"] = event.value or ""  # noqa: SLF001
-            self.tree.update()
+            self.tree.filter = event.value or None
 
     # --- target -----------------------------------------------------------
 
@@ -195,6 +196,9 @@ class _RunView:
 
     async def _launch(self) -> None:
         state = self.state
+        if state.executor.active is not None:
+            ui.notify("A test run is already active", type="warning")
+            return
         req = self._request()
         if req is None:
             return
@@ -202,7 +206,11 @@ class _RunView:
         if deployment.state is not DeployState.IDLE:
             if not await self._confirm_release(deployment.board or "?"):
                 return
-            await deployment.release()
+            try:
+                await deployment.release()
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"Could not release the board: {exc}", type="negative")
+                return
         try:
             run_ = await state.executor.start(req)
         except RunBusy:
@@ -221,6 +229,9 @@ class _RunView:
 
     def _request(self) -> LaunchRequest | None:
         state = self.state
+        if self.runner.value is None:
+            ui.notify("No test runner is available", type="warning")
+            return None
         board, env = self.board.value, self.env.value
         if not board or not env:
             ui.notify("Pick a board and an environment", type="warning")
@@ -249,7 +260,7 @@ class _RunView:
             env_path=env,
             inventory_paths=[str(p) for p in state.store.inventories],
             test_dir=test_dir,
-            selected=selection(ticked, getattr(self, "files", set())),
+            selected=selection(ticked, self.files),
             test_names=(self.names.value or "").strip(),
             extra_args=extra,
             skip_boot=bool(self.skip_boot.value),
@@ -313,9 +324,26 @@ class _RunView:
     def _update(self, run_: ActiveRun) -> None:
         rec = run_.record
         end = rec.finished_at if rec.finished_at is not None else time.time()
-        states = test_states(run_.run_dir / "progress.jsonl")
         if self.elapsed is not None:
             self.elapsed.set_text(f"{max(end - rec.started_at, 0):.0f} s")
+        if rec.outcome is not None and not self.finished_shown and self.finish is not None:
+            self.finished_shown = True
+            self.finish.clear()
+            with self.finish:
+                _outcome_chip(rec.outcome)
+                ui.link("Open result", pages.RESULT.format(run_id=rec.run_id))
+
+    async def _refresh_states(self, run_: ActiveRun) -> None:
+        """Re-read the progress file off the loop; skipped while a read is pending."""
+        if self._reading:
+            return
+        self._reading = True
+        try:
+            states = await run.io_bound(test_states, run_.run_dir / "progress.jsonl")
+        finally:
+            self._reading = False
+        if self.shown is not run_ or self.client.is_deleted:
+            return
         if self.counts is not None:
             counted = Counter(states.values())
             self.counts.set_text(
@@ -325,19 +353,16 @@ class _RunView:
             rows = [{"test": n, "state": s} for n, s in states.items()]
             if rows != self.table.rows:
                 self.table.rows = rows
-        if rec.outcome is not None and not self.finished_shown and self.finish is not None:
-            self.finished_shown = True
-            self.finish.clear()
-            with self.finish:
-                _outcome_chip(rec.outcome)
-                ui.link("Open result", pages.RESULT.format(run_id=rec.run_id))
 
-    def _tick(self) -> None:
+    async def _tick(self) -> None:
         run_ = self._current()
         if run_ is not self.shown:
             self._show(run_)
+            run_ = self.shown
         elif run_ is not None:
             self._update(run_)
+        if run_ is not None:
+            await self._refresh_states(run_)
 
 
 def page() -> None:
