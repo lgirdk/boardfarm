@@ -27,5 +27,9 @@ packages = ["boardfarm_ui"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 main_file = "tests/ui_main.py"
 addopts = "-p nicegui.testing.user_plugin -p no:randomly -p no:cacheprovider"
+filterwarnings = [
+    "ignore:jsonschema.RefResolver is deprecated:DeprecationWarning",
+]
