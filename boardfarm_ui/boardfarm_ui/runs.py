@@ -112,7 +112,15 @@ def list_runs(results_dir: Path) -> list[tuple[Path, RunRecord]]:
     except OSError:
         return []
     runs = [(p, r) for p in children if (r := read_record(p)) is not None]
-    return sorted(runs, key=lambda item: item[1].started_at, reverse=True)
+    return sorted(runs, key=lambda item: _sort_key(item[1]), reverse=True)
+
+
+def _sort_key(record: RunRecord) -> float:
+    """``started_at`` as a float; a missing or non-numeric value sorts as 0.0 (oldest)."""
+    value = record.started_at
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value)
 
 
 def delete_run(results_dir: Path, run_id: str) -> None:

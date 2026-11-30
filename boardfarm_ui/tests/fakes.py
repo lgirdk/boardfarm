@@ -177,3 +177,23 @@ def fake_deploy_request(tmp_path: Path, **overrides: Any) -> DeployRequest:
     }
     fields.update(overrides)
     return DeployRequest(**fields)
+
+
+def make_run(results_dir: Path, board: str = "b1", outcome: str | None = "passed",
+             junit: str | None = None, started_at: float = 1000.0,
+             **overrides: Any) -> Path:
+    """Write a run directory with ``run.json`` and optionally ``junit.xml``."""
+    from boardfarm_ui.runs import RunRecord, new_run_dir, write_record  # noqa: PLC0415
+
+    run_dir = new_run_dir(results_dir, board)
+    fields: dict[str, Any] = {
+        "run_id": run_dir.name, "runner": "pytest", "board": board, "env_path": "env.json",
+        "inventory_paths": ["inv.json"], "test_dir": "tests", "selected": [],
+        "started_at": started_at, "finished_at": started_at + 5, "exit_code": 0,
+        "outcome": outcome,
+    }
+    fields.update(overrides)
+    write_record(run_dir, RunRecord(**fields))
+    if junit is not None:
+        (run_dir / "junit.xml").write_text(junit, encoding="utf-8")
+    return run_dir

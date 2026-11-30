@@ -79,3 +79,19 @@ def test_junit_cases(tmp_path):
     cases = junit_cases(p)
     assert [(c.name, c.outcome) for c in cases] == [("t1", "passed"), ("t2", "failed")]
     assert cases[1].message == "boom" and junit_cases(tmp_path / "none.xml") == []
+
+
+def test_list_runs_tolerates_unsortable_started_at(tmp_path):
+    good = tmp_path / "good"
+    good.mkdir()
+    write_record(good, RunRecord(run_id="good", runner="pytest", board="b", env_path="e",
+                                 inventory_paths=[], test_dir="t", selected=[], started_at=5.0))
+    for name, value in (("oops", '"oops"'), ("none", "null"), ("lst", "[1]")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "run.json").write_text(
+            '{"run_id": "%s", "runner": "p", "board": "b", "env_path": "e", '
+            '"inventory_paths": [], "test_dir": "t", "selected": [], "started_at": %s}' % (name, value))
+    runs = list_runs(tmp_path)
+    assert runs[0][0].name == "good"
+    assert {p.name for p, _ in runs} == {"good", "oops", "none", "lst"}

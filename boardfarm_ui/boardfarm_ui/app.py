@@ -50,6 +50,7 @@ def build_app(state: AppState) -> None:
         (pages.SHELL, interact.shell_page),
         (pages.RUN, run_tests.page),
         (pages.RESULTS, results.page),
+        (pages.RESULT, results.detail_page),
         (pages.SETTINGS, settings.page),
     ):
         ui.page(route)(builder)
