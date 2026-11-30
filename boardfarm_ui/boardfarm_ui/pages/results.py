@@ -11,7 +11,14 @@ from nicegui import run, ui
 
 from boardfarm_ui import pages
 from boardfarm_ui.app import frame
-from boardfarm_ui.runs import RunRecord, delete_run, junit_cases, list_runs, read_record
+from boardfarm_ui.runs import (
+    RunRecord,
+    delete_run,
+    junit_cases,
+    list_runs,
+    read_record,
+    shown_outcome,
+)
 from boardfarm_ui.state import get_state
 
 STDOUT_TAIL_LINES = 2000
@@ -19,7 +26,7 @@ STDOUT_TAIL_BYTES = 1_000_000  # read at most this much from the end of stdout.l
 CONSOLE_LOG_BYTES = 200_000  # a console log is shown as its last 200 KB
 _COUNTS = ("passed", "failed", "error", "skipped")
 _OUTCOME_COLOR = {"passed": "positive", "failed": "negative", "error": "negative",
-                  "cancelled": "warning", "skipped": "grey"}
+                  "cancelled": "warning", "interrupted": "warning", "skipped": "grey"}
 
 
 def _when(ts: object) -> str:
@@ -112,8 +119,7 @@ def _cell(text: object) -> None:
         ui.label(str(text))
 
 
-def _outcome_chip(outcome: str | None) -> None:
-    text = outcome or "running"
+def _outcome_chip(text: str) -> None:
     ui.chip(text, color=_OUTCOME_COLOR.get(text, "primary")).props("dense")
 
 
@@ -121,6 +127,7 @@ async def page() -> None:
     """Build the Results list page."""
     state = get_state()
     runs = await run.io_bound(list_runs, state.results_dir)
+    active = state.executor.active_run_id
     with frame(pages.RESULTS):
         with ui.row().classes("w-full items-center"):
             ui.label("Runs").classes("text-h4")
@@ -139,15 +146,15 @@ async def page() -> None:
                     for text in (_when(rec.started_at), rec.runner, rec.board, rec.test_dir):
                         _cell(text)
                     with ui.element("td"):
-                        _outcome_chip(rec.outcome)
+                        _outcome_chip(shown_outcome(rec.outcome, running=path.name == active))
                     for key in _COUNTS:
                         _cell(_count(rec, key))
 
 
-def _header(record: RunRecord) -> None:
+def _header(record: RunRecord, outcome: str) -> None:
     with ui.row().classes("items-center gap-3"):
         ui.label(record.board).classes("text-h4")
-        _outcome_chip(record.outcome)
+        _outcome_chip(outcome)
     facts = [
         ("Runner", record.runner),
         ("Started", _when(record.started_at)),
@@ -177,19 +184,34 @@ async def detail_page(run_id: str) -> None:
             return
         record: RunRecord = detail["record"]
         ui.link("Back to runs", pages.RESULTS)
-        _header(record)
+        running = state.executor.active_run_id == run_id
+        _header(record, shown_outcome(record.outcome, running=running))
+
+        def is_active() -> bool:
+            if state.executor.active_run_id == run_id:
+                ui.notify("Stop the run first", type="warning")
+                return True
+            return False
+
+        def ask_delete() -> None:
+            if not is_active():
+                confirm.open()
+
         with ui.row().classes("gap-3"):
             if detail["has_report"]:
                 ui.link("Open HTML report", f"/results-files/{run_id}/report.html",
                         new_tab=True)
             ui.button("Delete run", icon="delete", color="negative",
-                      on_click=lambda: confirm.open()).props("flat")
+                      on_click=ask_delete).props("flat")
         with ui.dialog() as confirm, ui.card():
             ui.label(f"Delete run {run_id}?")
             with ui.row():
                 ui.button("Cancel", on_click=confirm.close).props("flat")
 
                 async def do_delete() -> None:
+                    if is_active():
+                        confirm.close()
+                        return
                     try:
                         await run.io_bound(delete_run, results_dir, run_id)
                     except (OSError, ValueError) as exc:

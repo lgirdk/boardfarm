@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from boardfarm_ui.deployment import Deployment
+from boardfarm_ui.deployment import Deployment, DeployState
 from boardfarm_ui.inventory import InventoryStore
 from boardfarm_ui.run_executor import TestRunExecutor
 from boardfarm_ui.runners import TestRunner, default_runners
@@ -44,6 +44,37 @@ class AppState:  # pylint: disable=too-many-instance-attributes
         """Write the settings to disk."""
         save_settings(self.settings, self.settings_file)
 
+    # Interact and Run Tests are mutually exclusive; both pages ask here.
+
+    def run_blocked_reason(self, *, deployment_ok: bool = False) -> str | None:
+        """Why a test run cannot start now.
+
+        :param deployment_ok: ignore a deployment (the caller offers to
+            release it first)
+        :return: a message for the user, or None when a run may start
+        """
+        if self.executor.busy:
+            return "A test run is already active"
+        deployment = self.deployment
+        if not deployment_ok and deployment.state is not DeployState.IDLE:
+            return (
+                f"Board {deployment.board or '?'} is {deployment.state.value} in "
+                "Interact; release it first"
+            )
+        return None
+
+    def deploy_blocked_reason(self) -> str | None:
+        """Why a board cannot be deployed now.
+
+        :return: a message for the user, or None when a deploy may start
+        """
+        if self.executor.busy:
+            return "A test run is active"
+        state = self.deployment.state
+        if state is not DeployState.IDLE:
+            return f"A deployment is {state.value}; release it first"
+        return None
+
     async def shutdown(self) -> None:
         """Stop an active test run, then release the deployment.
 
@@ -57,7 +88,10 @@ class AppState:  # pylint: disable=too-many-instance-attributes
                 else:
                     await self.executor.stop()
         except TimeoutError:
-            _LOGGER.warning("test run did not stop within %ss", NATIVE_STOP_BUDGET)
+            if self.native:
+                _LOGGER.warning("test run did not stop within %ss", NATIVE_STOP_BUDGET)
+            else:
+                _LOGGER.warning("test run did not stop, even after SIGKILL")
         except Exception:  # pylint: disable=broad-exception-caught
             _LOGGER.exception("stopping the active test run failed")
         if self.native:

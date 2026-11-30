@@ -98,6 +98,41 @@ async def test_release_during_boot_runs_after_boot(tmp_path):
     assert not d.release_pending
 
 
+async def test_wait_idle_waits_for_a_pending_release(tmp_path):
+    gate = threading.Event()
+    fake = FakeRuntime(boot_gate=gate)
+    d = Deployment(fake.factory)
+    await d.wait_idle()  # nothing deployed: returns at once
+    await d.deploy(req(tmp_path))
+    await d.release()  # only records the release while booting
+    waiter = asyncio.create_task(d.wait_idle())
+    await asyncio.sleep(0.2)
+    assert not waiter.done() and d.state is DeployState.RELEASING
+    gate.set()
+    await asyncio.wait_for(waiter, _TIMEOUT)
+    assert d.state is DeployState.IDLE and fake.calls[-1] == "release:success"
+
+
+async def test_restart_hint_only_when_a_redeploy_fails_to_configure(tmp_path):
+    runtimes = iter([
+        FakeRuntime(resolve_error=RuntimeError("first")),
+        FakeRuntime(),
+        FakeRuntime(resolve_error=RuntimeError("third")),
+    ])
+    d = Deployment(lambda o: next(runtimes))
+    await d.deploy(req(tmp_path))
+    assert d.state is DeployState.FAILED and d.error_hint is None
+    await d.release()
+    await d.deploy(req(tmp_path))
+    await wait_until(lambda: d.state is DeployState.READY)
+    assert d.error_hint is None
+    await d.release()
+    await d.deploy(req(tmp_path))
+    assert d.state is DeployState.FAILED and "third" in d.error
+    assert "Restart boardfarm-ui to deploy again if this persists" in d.error_hint
+    await d.release()
+
+
 async def test_release_twice_releases_once(tmp_path):
     fake = FakeRuntime()
     d = Deployment(fake.factory)

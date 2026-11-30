@@ -14,6 +14,15 @@ from boardfarm_ui.runners.base import CollectError, RunSpec, TestItem
 _NO_TESTS_COLLECTED = 5
 
 
+def _subprocess_env() -> dict[str, str]:
+    """The current environment without the user's pytest options and plugins."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS")
+    }
+
+
 class PytestRunner:
     """Collect and run tests with pytest."""
 
@@ -27,13 +36,19 @@ class PytestRunner:
         return None
 
     def collect(self, test_dir: Path) -> list[TestItem]:
-        """Collect tests under test_dir (blocking)."""
+        """Collect tests under test_dir (blocking).
+
+        Uses the same ``--rootdir``, cwd and environment as :meth:`build`, so
+        the node ids are the ones the run accepts.
+        """
         proc = subprocess.run(  # noqa: S603
             [
                 sys.executable, "-m", "pytest", "--collect-only", "-q",
                 "-p", "no:cacheprovider", "-p", "no:randomly",
+                f"--rootdir={test_dir}",
             ],
             cwd=test_dir,
+            env=_subprocess_env(),
             capture_output=True,
             text=True,
             timeout=120,
@@ -74,11 +89,7 @@ class PytestRunner:
         if spec.test_names:
             argv.append(f"--test-names={spec.test_names}")
         argv.extend(spec.selected)
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS")
-        }
+        env = _subprocess_env()
         env["PYTHONUNBUFFERED"] = "1"
         env["BOARDFARM_RUN_PROGRESS"] = str(run_dir / "progress.jsonl")
         return argv, env

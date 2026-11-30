@@ -12,7 +12,7 @@ from nicegui import run, ui
 
 from boardfarm_ui import pages
 from boardfarm_ui.app import frame
-from boardfarm_ui.deployment import DeployState
+from boardfarm_ui.deployment import Deployment, DeployState
 from boardfarm_ui.run_executor import ActiveRun, LaunchRequest, RunBusy, RunStartError
 from boardfarm_ui.runners.base import CollectError, TestItem
 from boardfarm_ui.runs import test_states
@@ -75,7 +75,8 @@ class _RunView:
         self._suite()
         self._target()
         with ui.row().classes("w-full items-center gap-3"):
-            ui.button("Launch", on_click=self._launch).classes("btn-primary")
+            self.launch = ui.button("Launch", on_click=self._launch).classes("btn-primary")
+            self.waiting = ui.row().classes("items-center gap-2")
         self.live = ui.column().classes("w-full gap-3")
         state.executor.add_line_listener(self._on_line)
         self.client.on_delete(lambda: state.executor.remove_line_listener(self._on_line))
@@ -196,8 +197,8 @@ class _RunView:
 
     async def _launch(self) -> None:
         state = self.state
-        if state.executor.active is not None:
-            ui.notify("A test run is already active", type="warning")
+        if (reason := state.run_blocked_reason(deployment_ok=True)) is not None:
+            ui.notify(reason, type="warning")
             return
         req = self._request()
         if req is None:
@@ -206,11 +207,12 @@ class _RunView:
         if deployment.state is not DeployState.IDLE:
             if not await self._confirm_release(deployment.board or "?"):
                 return
-            try:
-                await deployment.release()
-            except Exception as exc:  # noqa: BLE001
-                ui.notify(f"Could not release the board: {exc}", type="negative")
+            if not await self._release(deployment):
                 return
+        # Re-checked: another tab may have deployed or launched meanwhile.
+        if (reason := state.run_blocked_reason()) is not None:
+            ui.notify(reason, type="warning")
+            return
         try:
             run_ = await state.executor.start(req)
         except RunBusy:
@@ -266,6 +268,40 @@ class _RunView:
             skip_boot=bool(self.skip_boot.value),
         )
 
+    async def _release(self, deployment: Deployment) -> bool:
+        """Release the deployment and wait until it is gone.
+
+        A boot step in progress is never interrupted: the release waits for it.
+
+        :return: False, after notifying, when the release failed
+        """
+        booting = deployment.state is DeployState.BOOTING or deployment.release_pending
+        self.launch.disable()
+        with self.waiting:
+            ui.spinner(size="sm")
+            ui.label(
+                "Waiting for the current boot step to finish…"
+                if booting
+                else "Releasing the board…"
+            ).classes("muted")
+        try:
+            await deployment.release()
+            await deployment.wait_idle()
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            ui.notify(f"Could not release the board: {exc}", type="negative")
+            return False
+        finally:
+            if not self.client.is_deleted:
+                self.waiting.clear()
+                self.launch.enable()
+        return True
+
+    async def _stop(self) -> None:
+        try:
+            await self.state.executor.stop()
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            ui.notify(f"Could not stop the run: {exc}", type="negative")
+
     async def _confirm_release(self, board: str) -> bool:
         with ui.dialog() as dialog, ui.card().classes("p-5 gap-3"):
             ui.label(f"Board {board} is deployed in Interact. Release it and run?")
@@ -308,7 +344,7 @@ class _RunView:
                 self.elapsed = ui.label().classes("muted")
                 self.counts = ui.label().classes("muted")
                 ui.space()
-                stop = ui.button("Stop", on_click=self.state.executor.stop).props("outline no-caps")
+                stop = ui.button("Stop", on_click=self._stop).props("outline no-caps")
                 stop.bind_visibility_from(self, "finished_shown", backward=lambda v: not v)
             self.finish = ui.row().classes("items-center gap-3")
             self.table = ui.table(

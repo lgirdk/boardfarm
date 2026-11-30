@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 
 import pytest
@@ -9,6 +10,7 @@ from boardfarm_ui.runs import (
     list_runs,
     new_run_dir,
     read_record,
+    shown_outcome,
     test_states,
     write_record,
 )
@@ -95,3 +97,27 @@ def test_list_runs_tolerates_unsortable_started_at(tmp_path):
     runs = list_runs(tmp_path)
     assert runs[0][0].name == "good"
     assert {p.name for p, _ in runs} == {"good", "oops", "none", "lst"}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_delete_run_raises_when_it_cannot_delete(tmp_path):
+    d = tmp_path / "r"
+    (d / "sub").mkdir(parents=True)
+    (d / "sub" / "f").write_text("x")
+    os.chmod(d / "sub", 0o500)
+    try:
+        with pytest.raises(OSError):
+            delete_run(tmp_path, "r")
+        assert d.exists()
+    finally:
+        os.chmod(d / "sub", 0o700)
+
+
+def test_delete_run_missing_dir_is_ok(tmp_path):
+    delete_run(tmp_path, "gone")
+
+
+def test_shown_outcome():
+    assert shown_outcome("passed", running=False) == "passed"
+    assert shown_outcome(None, running=True) == "running"
+    assert shown_outcome(None, running=False) == "interrupted"

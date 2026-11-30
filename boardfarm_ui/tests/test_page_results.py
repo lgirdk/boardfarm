@@ -1,6 +1,9 @@
 """Results page: run list, detail, delete."""
 
 import asyncio
+import os
+
+import pytest
 
 from boardfarm_ui.state import get_state
 from tests.fakes import make_run
@@ -96,3 +99,51 @@ async def test_markup_is_shown_literally(user):
     await user.open(f"/results/{d.name}")
     await user.should_see("<b>&\"x\"</b>")
     await user.should_see("<i>boom</i>")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+async def test_delete_failure_notifies_without_patching(user):
+    d = make_run(get_state().results_dir, board="b6")
+    (d / "sub").mkdir()
+    (d / "sub" / "f").write_text("x")
+    os.chmod(d / "sub", 0o500)
+    try:
+        await user.open(f"/results/{d.name}")
+        user.find("Delete run").click()
+        user.find("Confirm delete").click()
+        await user.should_see("Could not delete run", retries=100)
+        assert d.exists()
+    finally:
+        os.chmod(d / "sub", 0o700)
+
+
+async def test_unfinished_run_is_shown_interrupted(user):
+    d = make_run(get_state().results_dir, board="b7", outcome=None)
+    await user.open("/results")
+    await user.should_see("interrupted")
+    await user.should_not_see("running")
+    await user.open(f"/results/{d.name}")
+    await user.should_see("interrupted")
+    await user.open("/")
+    await user.should_see("interrupted · b7")
+
+
+async def test_active_run_is_running_and_cannot_be_deleted(user, tmp_path):
+    from boardfarm_ui.run_executor import TestRunExecutor  # noqa: PLC0415
+    from tests.fakes import FakeRunner, req  # noqa: PLC0415
+
+    st = get_state()
+    st.runners["fake"] = FakeRunner("import time; time.sleep(60)")
+    st.executor = TestRunExecutor(st.results_dir, st.runners)
+    run = await st.executor.start(req(tmp_path))
+    try:
+        await user.open("/results")
+        await user.should_see("running")
+        await user.open(f"/results/{run.run_dir.name}")
+        await user.should_see("running")
+        user.find("Delete run").click()
+        await user.should_see("Stop the run first")
+        await asyncio.sleep(0.2)
+        assert run.run_dir.exists()
+    finally:
+        await st.executor.stop(grace=1)

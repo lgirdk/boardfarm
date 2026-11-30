@@ -129,12 +129,31 @@ def delete_run(results_dir: Path, run_id: str) -> None:
     :param results_dir: parent of all run directories
     :param run_id: the run's directory name
     :raises ValueError: if it does not resolve to a direct child of ``results_dir``
+    :raises OSError: if (part of) the directory cannot be deleted; a directory
+        that is already gone counts as deleted
     """
     target = (results_dir / run_id).resolve()
     if target.parent != results_dir.resolve():
         msg = f"not a run directory: {run_id!r}"
         raise ValueError(msg)
-    shutil.rmtree(target, ignore_errors=True)
+    try:
+        shutil.rmtree(target)
+    except FileNotFoundError:
+        if target.exists():
+            raise
+
+
+def shown_outcome(outcome: str | None, *, running: bool) -> str:
+    """The outcome to display for a run.
+
+    :param outcome: the recorded outcome; None until the run finished
+    :param running: whether the run is this process's active run
+    :return: the outcome, ``running``, or ``interrupted`` for a run that never
+        finished (the UI was killed or stopped while it ran)
+    """
+    if outcome:
+        return outcome
+    return "running" if running else "interrupted"
 
 
 def test_states(progress_path: Path) -> dict[str, str]:

@@ -151,7 +151,7 @@ class _InteractView:
             return
         self._status_bar()
         if d.state is DeployState.FAILED and d.error:
-            self._failure(d.error)
+            self._failure(d.error, d.error_hint)
         self._boot_log()
         if _deployed(d):
             self._devices()
@@ -222,8 +222,8 @@ class _InteractView:
         self, board: str | None, env: str | None, options: dict[str, Any], plugin_text: str
     ) -> None:
         state = self.state
-        if state.executor.active is not None:
-            ui.notify("A test run is active", type="warning")
+        if (reason := state.deploy_blocked_reason()) is not None:
+            ui.notify(reason, type="warning")
             return
         if not board or not env:
             ui.notify("Pick a board and an environment", type="warning")
@@ -289,10 +289,12 @@ class _InteractView:
             await self.deployment.add_marker(message)
             ui.notify("Marker written to the console logs")
 
-    def _failure(self, error: str) -> None:
+    def _failure(self, error: str, hint: str | None = None) -> None:
         summary = error.strip().splitlines()[-1] if error.strip() else "boot failed"
         with ui.card().classes("w-full p-4 gap-2"):
             ui.label(summary).classes("font-medium").style("color: rgb(var(--danger))")
+            if hint:
+                ui.label(hint).classes("muted")
             with ui.expansion("Traceback").classes("w-full"):
                 ui.code(error, language="text").classes("w-full")
 

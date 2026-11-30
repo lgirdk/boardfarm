@@ -36,6 +36,10 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
+# boardfarm keeps process-wide state (plugins, singletons) that a release may
+# not fully reset; a redeploy that fails to configure may need a fresh process.
+RESTART_HINT = "Restart boardfarm-ui to deploy again if this persists"
+
 
 class DeployState(str, Enum):
     """Lifecycle states of the deployment."""
@@ -106,6 +110,9 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self.state = DeployState.IDLE
         self.board: str | None = None
         self.error: str | None = None
+        # A hint shown with ``error`` (RESTART_HINT when a redeploy failed to
+        # resolve its config or register its devices).
+        self.error_hint: str | None = None
         # Set when the last release's device teardown raised (formatted
         # traceback), with the devices that may therefore still be held.
         self.release_error: str | None = None
@@ -121,6 +128,7 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self._capture: ConsoleCapture | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._booted = False
+        self._deploys = 0
         self._start_task: asyncio.Task[None] | None = None
         self._release_task: asyncio.Task[None] | None = None
         self._idle = asyncio.Event()
@@ -169,10 +177,12 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self._request = req
         self.board = req.board
         self.error = None
+        self.error_hint = None
         self.release_error = None
         self.held_devices = []
         self.release_pending = False
         self._booted = False
+        self._deploys += 1
         self._idle.clear()
         options = RuntimeOptions(
             board_name=req.board,
@@ -197,8 +207,10 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
             self.runtime.resolve(payload)
             self.runtime.register_devices()
 
+        configured = False
         try:
             await queue.submit(configure, mode="sync")
+            configured = True
             # Released while the devices were being built: no point booting.
             if not self.release_pending:
                 self.consoles = ConsoleRegistry(queue, asyncio.get_running_loop())
@@ -208,6 +220,8 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
                 return
         except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             self.error = _format_error(exc)
+            if not configured and self._deploys > 1:
+                self.error_hint = RESTART_HINT
         self._boot_ended()
 
     def _boot_done(self, job: Job) -> None:
@@ -283,7 +297,8 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         """Tear the deployment down, or schedule that for the end of the boot.
 
         While booting this only records ``release_pending`` (state
-        ``RELEASING``) and returns. Otherwise it closes every console and the
+        ``RELEASING``) and returns; await :meth:`wait_idle` to wait for the
+        release itself. Otherwise it closes every console and the
         shell, drops queued jobs, releases the devices (bypassing holds) and
         always ends capture and the queue, back to ``IDLE``. A failing
         teardown is logged, never raised; a failing device release is also
@@ -303,6 +318,14 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
                 return  # runs once the boot ends
             task = self._begin_release()
         await asyncio.shield(task)
+
+    async def wait_idle(self) -> None:
+        """Wait until nothing is deployed (returns at once when ``IDLE``).
+
+        After :meth:`release` during a boot, this is what waits for the boot
+        job to end and the deferred release to finish.
+        """
+        await self._idle.wait()
 
     def _begin_release(self) -> asyncio.Task[None]:
         if self._release_task is None:
@@ -365,7 +388,7 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
             try:
                 async with asyncio.timeout(timeout):
                     await self.release()
-                    await self._idle.wait()
+                    await self.wait_idle()
             except TimeoutError:
                 held = self._inventory_device_names()
                 _log.warning(

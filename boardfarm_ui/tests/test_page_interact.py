@@ -160,6 +160,44 @@ async def test_deploy_refused_while_run_active(user, loaded_store):
         get_state().executor.active = None
 
 
+async def test_deploy_refused_while_run_starting(user, loaded_store):
+    get_state().executor._starting = True  # between start() and the spawn
+    try:
+        await user.open("/interact")
+        user.find("Deploy").click()
+        await user.should_see("A test run is active")
+        assert get_state().deployment.state is DeployState.IDLE
+    finally:
+        get_state().executor._starting = False
+
+
+@pytest.mark.usefixtures("_quiet_failed_jobs")
+async def test_failed_redeploy_suggests_restart(user, loaded_store, tmp_path):
+    from tests.fakes import fake_deploy_request  # noqa: PLC0415
+
+    runtimes = iter([FakeRuntime(), FakeRuntime(resolve_error=RuntimeError("bad config"))])
+    deployment = Deployment(lambda o: next(runtimes))
+    get_state().deployment = deployment
+    await deployment.deploy(fake_deploy_request(tmp_path))
+    await deployment.release()
+    await deployment.wait_idle()
+    await user.open("/interact")
+    user.find("Deploy").click()
+    await user.should_see("bad config")
+    await user.should_see("Restart boardfarm-ui to deploy again if this persists")
+
+
+@pytest.mark.usefixtures("_quiet_failed_jobs")
+async def test_first_failed_deploy_does_not_suggest_restart(user, loaded_store):
+    get_state().deployment = Deployment(
+        lambda o: FakeRuntime(resolve_error=RuntimeError("bad config"))
+    )
+    await user.open("/interact")
+    user.find("Deploy").click()
+    await user.should_see("bad config")
+    await user.should_not_see("Restart boardfarm-ui")
+
+
 async def test_bad_plugin_args_rejected(user, loaded_store):
     await user.open("/interact")
     user.find("Plugin args").type("not-a-pair")

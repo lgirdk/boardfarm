@@ -1,6 +1,7 @@
 """Run Tests page: suite, collect, launch, live view."""
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -243,3 +244,84 @@ async def test_run_start_error_notifies(user, loaded_store, tmp_path):
     user.find("Launch").click()
     await user.should_see("is broken", retries=_RETRIES)
     assert st.executor.active is None
+
+
+async def test_release_and_run_waits_for_boot(user, loaded_store, tmp_path):
+    st = _use_fake()
+    gate = threading.Event()
+    st.deployment = Deployment(lambda o: FakeRuntime(boot_gate=gate))
+    try:
+        await st.deployment.deploy(fake_deploy_request(tmp_path))
+        assert st.deployment.state is DeployState.BOOTING
+        await user.open("/run")
+        user.find("Test directory").type(str(tmp_path))
+        user.find("Launch").click()
+        await user.should_see("Release and run")
+        user.find("Release and run").click()
+        await user.should_see("Waiting for the current boot step to finish")
+        await asyncio.sleep(0.5)
+        assert st.executor.active is None and st.executor.last is None
+        assert st.deployment.state is DeployState.RELEASING
+    finally:
+        gate.set()
+    await user.should_see("passed", retries=_RETRIES)
+    assert st.deployment.state is DeployState.IDLE
+    await user.should_not_see("Waiting for the current boot step to finish")
+
+
+async def test_release_and_run_rechecks_after_waiting(user, loaded_store, tmp_path):
+    st = _use_fake()
+    st.deployment = Deployment(lambda o: FakeRuntime())
+    await st.deployment.deploy(fake_deploy_request(tmp_path))
+    wait_idle = st.deployment.wait_idle
+
+    async def wait_then_redeploy():  # another tab deploys while this one waits
+        await wait_idle()
+        await st.deployment.deploy(fake_deploy_request(tmp_path))
+
+    st.deployment.wait_idle = wait_then_redeploy
+    await user.open("/run")
+    user.find("Test directory").type(str(tmp_path))
+    user.find("Launch").click()
+    await user.should_see("Release and run")
+    user.find("Release and run").click()
+    await user.should_see("release it first", retries=_RETRIES)
+    assert st.executor.active is None and st.executor.last is None
+    del st.deployment.wait_idle
+
+
+async def test_stop_failure_notifies(user, loaded_store, tmp_path):
+    st = _use_fake("import time; print('started', flush=True); time.sleep(60)")
+    await user.open("/run")
+    user.find("Test directory").type(str(tmp_path))
+    user.find("Launch").click()
+    await user.should_see("started", retries=_RETRIES)
+    stop = st.executor.stop
+
+    async def boom(grace=10.0):
+        raise RuntimeError("cannot signal")
+
+    st.executor.stop = boom
+    user.find("Stop").click()
+    await user.should_see("Could not stop the run: cannot signal", retries=_RETRIES)
+    del st.executor.stop
+    await stop(grace=1)
+
+
+async def test_spawn_failure_notifies_and_records_error(user, loaded_store, tmp_path):
+    from boardfarm_ui.runs import list_runs  # noqa: PLC0415
+
+    class Broken(FakeRunner):
+        def build(self, spec, run_dir):
+            raise RuntimeError("bad argv")
+
+    st = get_state()
+    st.runners["pytest"] = Broken()
+    st.executor = TestRunExecutor(st.results_dir, st.runners)
+    await user.open("/run")
+    user.find("Test directory").type(str(tmp_path))
+    user.find("Launch").click()
+    await user.should_see("bad argv", retries=_RETRIES)
+    assert st.executor.active is None
+    ((_, record),) = list_runs(st.results_dir)
+    assert record.outcome == "error"

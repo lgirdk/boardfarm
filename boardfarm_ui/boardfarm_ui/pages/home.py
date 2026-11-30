@@ -6,7 +6,7 @@ from nicegui import run, ui
 
 from boardfarm_ui import pages
 from boardfarm_ui.app import deployment_status, frame
-from boardfarm_ui.runs import list_runs
+from boardfarm_ui.runs import list_runs, shown_outcome
 from boardfarm_ui.state import get_state
 
 _TILES = (
@@ -43,7 +43,9 @@ async def page() -> None:
             status = deployment_status(state)
             _summary("Deployment", "No deployment" if status == "no deployment" else status)
             if runs:
-                record = runs[0][1]
-                _summary("Last run", f"{record.outcome or 'running'} · {record.board}")
+                path, record = runs[0]
+                running = path.name == state.executor.active_run_id
+                outcome = shown_outcome(record.outcome, running=running)
+                _summary("Last run", f"{outcome} · {record.board}")
             else:
                 _summary("Last run", "No runs yet")

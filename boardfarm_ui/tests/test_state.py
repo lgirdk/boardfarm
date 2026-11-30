@@ -122,3 +122,39 @@ def test_create_records_native_mode(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "build_app", lambda state: None)  # keep NiceGUI's app untouched
     assert cli.create(["--native", "--results-dir", str(tmp_path)]).native is True
     assert cli.create(["--results-dir", str(tmp_path)]).native is False
+
+
+async def test_browser_shutdown_timeout_does_not_name_native_budget(tmp_path, caplog):
+    st = init_state(results_dir=tmp_path / "res")
+
+    class TimingOutExecutor:
+        active = object()
+
+        async def stop(self, grace=10.0):
+            raise TimeoutError
+
+    st.executor, st.deployment = TimingOutExecutor(), _RecordingDeployment()
+    await st.shutdown()
+    assert "did not stop" in caplog.text
+    assert str(state_module.NATIVE_STOP_BUDGET) not in caplog.text
+
+
+async def test_blocked_reasons(tmp_path):
+    from boardfarm_ui.deployment import Deployment, DeployState  # noqa: PLC0415
+    from tests.fakes import FakeRuntime, fake_deploy_request  # noqa: PLC0415
+
+    st = init_state(results_dir=tmp_path / "res")
+    st.deployment = Deployment(lambda o: FakeRuntime())
+    assert st.run_blocked_reason() is None and st.deploy_blocked_reason() is None
+    st.executor._starting = True
+    assert "test run" in st.run_blocked_reason()
+    assert "test run" in st.deploy_blocked_reason()
+    st.executor._starting = False
+    await st.deployment.deploy(fake_deploy_request(tmp_path))
+    assert st.deployment.state is not DeployState.IDLE
+    assert "release it first" in st.run_blocked_reason()
+    assert st.run_blocked_reason(deployment_ok=True) is None
+    assert "release it first" in st.deploy_blocked_reason()
+    await st.deployment.release()
+    await st.deployment.wait_idle()
+    assert st.run_blocked_reason() is None

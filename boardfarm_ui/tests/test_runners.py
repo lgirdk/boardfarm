@@ -51,3 +51,19 @@ def test_build_argv_and_env(tmp_path, monkeypatch):
 def test_robot_unavailable():
     r = default_runners()["robot"]
     assert "not available yet" in r.availability()
+
+
+def test_collect_ids_are_relative_to_the_suite(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")  # an ini above the suite
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_a.py").write_text("def test_one(): pass\n")
+    items = PytestRunner().collect(suite)
+    assert [i.nodeid for i in items] == ["test_a.py::test_one"]
+
+
+def test_collect_ignores_pytest_addopts(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--no-such-option")
+    monkeypatch.setenv("PYTEST_PLUGINS", "no_such_plugin_module")
+    (tmp_path / "test_a.py").write_text("def test_one(): pass\n")
+    assert [i.nodeid for i in PytestRunner().collect(tmp_path)] == ["test_a.py::test_one"]

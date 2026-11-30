@@ -1,5 +1,8 @@
 import asyncio
+import contextlib
 import json
+import os
+import signal
 import subprocess
 
 import pytest
@@ -97,13 +100,57 @@ async def test_grandchild_holding_stdout_does_not_block_finish(tmp_path):
 
 
 async def test_stop_is_bounded_with_setsid_straggler_holding_pipe(tmp_path):
-    script = ("import subprocess,time; subprocess.Popen(['sleep','60'], start_new_session=True);"
-              "print('ready', flush=True); time.sleep(60)")
+    script = ("import subprocess,time;"
+              "p = subprocess.Popen(['sleep','60'], start_new_session=True);"
+              "print('straggler', p.pid, flush=True); print('ready', flush=True); time.sleep(60)")
     ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner(script)})
     run = await ex.start(req(tmp_path, runner="fake"))
+    straggler = None
     try:
         await wait_for_line(run, "ready")
+        straggler = next(int(x.split()[1]) for x in run.lines if x.startswith("straggler "))
         await asyncio.wait_for(ex.stop(grace=0.5), 8)
         assert read_record(run.run_dir).outcome == "cancelled"
     finally:
-        subprocess.run(["pkill", "-f", "^sleep 60$"], check=False)
+        if straggler is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(straggler, signal.SIGKILL)
+        else:
+            await ex.stop(grace=0.5)
+
+
+class _BrokenBuild(FakeRunner):
+    def build(self, spec, run_dir):
+        raise RuntimeError("bad argv")
+
+
+class _MissingBinary(FakeRunner):
+    def build(self, spec, run_dir):
+        return [str(run_dir / "no-such-binary")], {}
+
+
+@pytest.mark.parametrize("runner", [_BrokenBuild(), _MissingBinary()])
+async def test_start_failure_records_error(tmp_path, runner):
+    ex = TestRunExecutor(tmp_path / "res", {"fake": runner})
+    with pytest.raises(RunStartError, match="cannot start test run"):
+        await ex.start(req(tmp_path, runner="fake"))
+    (run_dir,) = list((tmp_path / "res").iterdir())
+    rec = read_record(run_dir)
+    assert rec.outcome == "error" and rec.finished_at
+    assert ex.active is None and not ex.busy
+
+
+async def test_busy_while_starting_and_running(tmp_path):
+    seen = []
+
+    class Spy(FakeRunner):
+        def build(self, spec, run_dir):
+            seen.append(ex.busy)
+            return super().build(spec, run_dir)
+
+    ex = TestRunExecutor(tmp_path / "res", {"fake": Spy("import time; time.sleep(5)")})
+    assert not ex.busy and ex.active_run_id is None
+    run = await ex.start(req(tmp_path, runner="fake"))
+    assert seen == [True] and ex.busy and ex.active_run_id == run.run_dir.name
+    await ex.stop(grace=1)
+    assert not ex.busy and ex.active_run_id is None

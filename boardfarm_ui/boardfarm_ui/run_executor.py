@@ -81,6 +81,16 @@ class TestRunExecutor:
         self._task: asyncio.Task | None = None
         self._starting = False
 
+    @property
+    def busy(self) -> bool:
+        """True while a run is active or being started."""
+        return self.active is not None or self._starting
+
+    @property
+    def active_run_id(self) -> str | None:
+        """The active run's id (its directory name), or None."""
+        return self.active.run_dir.name if self.active is not None else None
+
     def add_line_listener(self, cb: Callable[[str], None]) -> None:
         """Call ``cb`` with every output line."""
         self._listeners.append(cb)
@@ -94,9 +104,11 @@ class TestRunExecutor:
         """Start a run.
 
         :raises RunBusy: if a run is active
-        :raises RunStartError: if the runner is unavailable or files can't be written
+        :raises RunStartError: if the runner is unavailable, files can't be
+            written or the process can't be spawned; once the run directory
+            exists its record is then written with outcome ``error``
         """
-        if self.active is not None or self._starting:
+        if self.busy:
             msg = "a test run is already active"
             raise RunBusy(msg)
         self._starting = True
@@ -142,7 +154,12 @@ class TestRunExecutor:
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,
             )
-        except OSError as exc:
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            record.outcome, record.finished_at = "error", time.time()
+            try:
+                write_record(run_dir, record)
+            except OSError:
+                logger.exception("cannot write %s", run_dir / "run.json")
             msg = f"cannot start test run: {exc}"
             raise RunStartError(msg) from exc
         run = ActiveRun(run_dir=run_dir, record=record, pgid=proc.pid)
