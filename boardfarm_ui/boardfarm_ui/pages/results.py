@@ -103,6 +103,10 @@ def _table(headers: tuple[str, ...]) -> Iterator[None]:
             yield
 
 
+def _short(text: str, limit: int = 500) -> str:
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
 def _cell(text: object) -> None:
     with ui.element("td").classes("p-2"):
         ui.label(str(text))
@@ -186,7 +190,12 @@ async def detail_page(run_id: str) -> None:
                 ui.button("Cancel", on_click=confirm.close).props("flat")
 
                 async def do_delete() -> None:
-                    await run.io_bound(delete_run, results_dir, run_id)
+                    try:
+                        await run.io_bound(delete_run, results_dir, run_id)
+                    except (OSError, ValueError) as exc:
+                        confirm.close()
+                        ui.notify(f"Could not delete run: {exc}", type="negative")
+                        return
                     ui.navigate.to(pages.RESULTS)
 
                 ui.button("Confirm delete", color="negative", on_click=do_delete)
@@ -201,7 +210,7 @@ async def detail_page(run_id: str) -> None:
                         with ui.element("td"):
                             _outcome_chip(c.outcome)
                         _cell(f"{c.duration:.2f}s")
-                        _cell(c.message)
+                        _cell(_short(c.message))
         else:
             ui.label("No test results (junit.xml missing or unreadable)").classes("muted")
 

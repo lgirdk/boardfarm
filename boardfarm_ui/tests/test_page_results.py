@@ -73,3 +73,26 @@ async def test_delete_run(user):
         await asyncio.sleep(0.05)
     assert not d.exists()
     await user.should_see("No runs yet")
+
+
+async def test_delete_failure_notifies(user, monkeypatch):
+    from boardfarm_ui.pages import results  # noqa: PLC0415
+
+    def boom(*_a):
+        raise OSError("busy")
+
+    monkeypatch.setattr(results, "delete_run", boom)
+    d = make_run(get_state().results_dir, board="b5")
+    await user.open(f"/results/{d.name}")
+    user.find("Delete run").click()
+    user.find("Confirm delete").click()
+    await user.should_see("Could not delete run: busy")
+    assert d.exists()
+
+
+async def test_markup_is_shown_literally(user):
+    d = make_run(get_state().results_dir, board="<b>&\"x\"</b>",
+                 junit='<testsuite><testcase classname="m" name="t"><failure message="&lt;i&gt;boom&lt;/i&gt;"/></testcase></testsuite>')
+    await user.open(f"/results/{d.name}")
+    await user.should_see("<b>&\"x\"</b>")
+    await user.should_see("<i>boom</i>")
