@@ -1,0 +1,244 @@
+import asyncio
+import re
+import threading
+import time
+from argparse import Namespace
+from types import SimpleNamespace
+
+import pytest
+from boardfarm3.api.execution import ExecutionQueue
+from boardfarm3.api.holds import ALL
+
+from boardfarm_ui.consoles import (
+    ConsoleBridge,
+    ConsoleRegistry,
+    ControlRefused,
+    ShellBridge,
+    build_shell_namespace,
+)
+from tests._cat_console import CatConsole
+
+_TIMEOUT = 5.0
+_CSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][0-9A-B]|\x1b[=>]")
+
+
+async def read_until(live, needle, reply=None):
+    """Collect chunks from *live*, escapes stripped, until *needle* appears.
+
+    *reply* answers cursor position requests as xterm.js would.
+    """
+    seen = ""
+    deadline = time.monotonic() + _TIMEOUT
+    while needle not in seen:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            pytest.fail(f"{needle!r} not seen; got {seen[-500:]!r}")
+        try:
+            chunk = await asyncio.wait_for(live.get(), remaining)
+        except TimeoutError:
+            continue
+        assert chunk is not None, f"stream ended before {needle!r}; got {seen!r}"
+        if reply is not None and "\x1b[6n" in chunk:
+            reply("\x1b[1;1R")
+        seen += _CSI.sub("", chunk)
+    return seen
+
+
+async def wait_until(predicate):
+    deadline = time.monotonic() + _TIMEOUT
+    while not predicate():
+        if time.monotonic() > deadline:
+            pytest.fail("condition not met within the timeout")
+        await asyncio.sleep(0.02)
+
+
+@pytest.fixture(autouse=True)
+async def _no_leaked_threads():
+    yield
+    await wait_until(lambda: not [
+        t for t in threading.enumerate()
+        if t.name.startswith(("terminal-", "pyshell-"))
+    ])
+
+
+@pytest.fixture
+def cat():
+    console = CatConsole("ui_console_test")
+    yield console
+    console.close(force=True)
+
+
+@pytest.fixture
+def cat2():
+    console = CatConsole("ui_console_test2")
+    yield console
+    console.close(force=True)
+
+
+@pytest.fixture
+def q():
+    queue = ExecutionQueue()
+    yield queue
+    queue.shutdown()
+
+
+async def test_output_reaches_subscriber_and_scrollback(cat, q):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    assert br.key == "dut/console"
+    await br.take_control()
+    _, live = br.subscribe()
+    br.send("hello\n")
+    assert "hello" in await read_until(live, "hello")
+    snapshot, _ = br.subscribe()
+    assert "hello" in snapshot
+    await br.close()
+
+
+async def test_send_ignored_without_control(cat, q):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    br.send("lost\n")
+    assert not br.controlled
+    # Had "lost" been typed, cat would echo it before "kept".
+    _, live = br.subscribe()
+    await br.take_control()
+    br.send("kept\n")
+    assert "lost" not in await read_until(live, "kept")
+    await br.close()
+
+
+async def test_take_control_holds_device_and_release_frees_it(cat, q):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    await br.take_control()
+    assert br.controlled and q.holds.is_held("dut")
+    await br.release_control()
+    assert not br.controlled and not q.holds.is_held("dut")
+    await br.close()
+
+
+async def test_shell_holds_all_and_blocks_terminal(cat, q):
+    loop = asyncio.get_running_loop()
+    shell = ShellBridge({"x": 41}, q, loop)
+    br = ConsoleBridge("dut", "console", cat, q, loop)
+    try:
+        _, live = shell.subscribe()
+        await shell.open()
+        assert shell.is_open and q.holds.is_held(ALL)
+        with pytest.raises(ControlRefused, match="Python shell is open"):
+            await br.take_control()
+        await read_until(live, ">>>", reply=shell.send)
+        shell.send("x + 1\r")
+        assert "42" in await read_until(live, "42", reply=shell.send)
+    finally:
+        await shell.close()
+        await br.close()
+    assert not shell.is_open and not q.holds.is_held(ALL)
+
+
+async def test_shell_ctrl_c_interrupts_running_statement(q):
+    shell = ShellBridge({}, q, asyncio.get_running_loop())
+    _, live = shell.subscribe()
+    await shell.open()
+    try:
+        await read_until(live, ">>>", reply=shell.send)
+        shell.send("while True: pass\r")
+        await wait_until(lambda: shell._shell.running_statement)
+        shell.send("\x03")
+        shell.send('print("al" + "ive")\r')
+        assert "alive" in await read_until(live, "alive", reply=shell.send)
+    finally:
+        await shell.close()
+
+
+async def test_shell_refused_while_terminal_controls(cat, q):
+    loop = asyncio.get_running_loop()
+    br = ConsoleBridge("dut", "console", cat, q, loop)
+    shell = ShellBridge({}, q, loop)
+    await br.take_control()
+    with pytest.raises(ControlRefused, match="held by a UI terminal"):
+        await shell.open()
+    assert not shell.is_open
+    await br.close()
+    assert not q.holds.is_held("dut")
+
+
+async def test_console_eof_releases_hold(cat, q):
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    _, live = br.subscribe()
+    await br.take_control()
+    cat.terminate(force=True)
+    await wait_until(lambda: br.dead and not q.holds.is_held("dut"))
+    assert not br.controlled
+    # The fan-out's None sentinel tells subscribers the console is gone.
+    while await asyncio.wait_for(live.get(), _TIMEOUT) is not None:
+        pass
+    await br.close()
+
+
+class _Device:
+    def __init__(self, consoles):
+        self.consoles = consoles
+
+    def get_interactive_consoles(self):
+        return dict(self.consoles)
+
+
+class _DeviceManager:
+    def __init__(self, devices):
+        self.devices = devices
+
+    def get_device_by_name(self, name):
+        return self.devices[name]
+
+    def get_devices_by_type(self, _device_type):
+        return dict(self.devices)
+
+
+async def test_registry_caches_bridges_and_closes_all(cat, cat2, q):
+    dm = _DeviceManager({
+        "dut": _Device({"console": cat, "arm": cat2}),
+        "wan": _Device({}),
+    })
+    reg = ConsoleRegistry(q, asyncio.get_running_loop())
+    assert reg.list_consoles(dm) == {"dut": ["console", "arm"]}
+    first = reg.get(dm, "dut", "console")
+    assert reg.get(dm, "dut", "console") is first and first.key == "dut/console"
+    second = reg.get(dm, "dut", "arm")
+    shell = reg.shell(lambda: {"x": 1})
+    assert reg.shell(lambda: {}) is shell
+
+    # Two consoles of one device: the hold stays until both are released.
+    await first.take_control()
+    await second.take_control()
+    await first.release_control()
+    assert q.holds.is_held("dut")
+    await reg.close_all()
+    assert not second.controlled and not q.holds.is_held("dut")
+    assert reg.get(dm, "dut", "console") is not first
+    await reg.close_all()
+
+
+def test_build_shell_namespace_binds_devices(fake_runtime):
+    ns = build_shell_namespace(fake_runtime)
+    assert ns["board"] is fake_runtime.devices["board"]
+    assert ns["lan_1"] is fake_runtime.devices["lan-1"]
+    assert ns["_1wan"] is fake_runtime.devices["1wan"]
+    assert ns["boardfarm_config"] is fake_runtime.config
+    assert ns["device_manager"] is fake_runtime.device_manager
+
+
+def test_build_shell_namespace_never_overwrites(fake_runtime):
+    fake_runtime.devices["device_manager"] = object()
+    ns = build_shell_namespace(fake_runtime)
+    assert ns["device_manager"] is fake_runtime.device_manager
+
+
+@pytest.fixture
+def fake_runtime():
+    devices = {"board": object(), "lan-1": object(), "1wan": object()}
+    return SimpleNamespace(
+        devices=devices,
+        device_manager=SimpleNamespace(get_devices_by_type=lambda _t: dict(devices)),
+        cmdline_args=Namespace(board_name="b1"),
+        options=SimpleNamespace(legacy=False),
+        config=object(),
+    )
