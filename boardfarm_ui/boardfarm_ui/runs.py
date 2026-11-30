@@ -93,6 +93,8 @@ def read_record(run_dir: Path) -> RunRecord | None:
     """
     try:
         data = json.loads((run_dir / _RECORD_FILE).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
         known = {f.name for f in fields(RunRecord)}
         return RunRecord(**{k: v for k, v in data.items() if k in known})
     except (OSError, ValueError, TypeError):

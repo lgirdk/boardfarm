@@ -38,6 +38,13 @@ def test_list_runs_skips_corrupt(tmp_path):
     assert list_runs(tmp_path) == [] and list_runs(tmp_path / "missing") == []
 
 
+@pytest.mark.parametrize("text", ["[]", "null", '"x"', "1"])
+def test_list_runs_skips_non_object_json(tmp_path, text):
+    (tmp_path / "odd").mkdir()
+    (tmp_path / "odd" / "run.json").write_text(text)
+    assert read_record(tmp_path / "odd") is None and list_runs(tmp_path) == []
+
+
 def test_delete_run_refuses_traversal(tmp_path):
     with pytest.raises(ValueError):
         delete_run(tmp_path, "../etc")
