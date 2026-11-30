@@ -4,6 +4,7 @@ import threading
 import time
 
 import pytest
+from boardfarm3.api.console import ConsoleCapture
 from boardfarm3.lib import device_manager as device_manager_module
 
 from boardfarm_ui.consoles import ShellBridge
@@ -141,11 +142,14 @@ async def test_capture_collects_framework_log(tmp_path):
     await wait_until(lambda: d.state is DeployState.READY)
     events, _ = d.log.read(0)
     assert any("booting board" in e.line for e in events)
+    capture = d._capture
+    assert capture in logging.getLogger("boardfarm3").handlers
     await d.release()
     # The capture is gone, but the last deployment's log stays readable.
-    assert not any(
-        h for h in logging.getLogger("boardfarm3").handlers if h is d._capture
-    )
+    for name in ("boardfarm3", "pexpect"):
+        assert not any(
+            isinstance(h, ConsoleCapture) for h in logging.getLogger(name).handlers
+        )
     assert any("booting board" in e.line for e in d.log.read(0)[0])
 
 
@@ -225,3 +229,74 @@ async def test_release_while_building_devices_skips_boot(tmp_path):
     await deploying
     await wait_until(lambda: d.state is DeployState.IDLE)
     assert fake.calls == ["resolve", "register_devices", "release:failed"]
+
+
+async def test_failed_device_release_is_recorded(tmp_path, caplog):
+    fake = FakeRuntime(release_error=RuntimeError("stuck console"))
+    d = Deployment(fake.factory)
+    seen = []
+    d.on_change(lambda: seen.append((d.state, d.release_error is not None)))
+    await d.deploy(req(tmp_path))
+    await wait_until(lambda: d.state is DeployState.READY)
+    await d.release()
+    assert d.state is DeployState.IDLE
+    assert "stuck console" in d.release_error
+    assert d.held_devices == ["dut"]
+    assert seen[-1] == (DeployState.IDLE, True)
+    assert d.queue is None and d.runtime is None
+    assert device_manager_module._DEVICE_MANAGER_INSTANCE is None
+    assert not any(
+        isinstance(h, ConsoleCapture)
+        for h in logging.getLogger("boardfarm3").handlers
+    )
+    with caplog.at_level(logging.WARNING, logger="boardfarm_ui.deployment"):
+        assert await d.shutdown(timeout=5) == ["dut"]
+    assert any("may still be held: dut" in r.getMessage() for r in caplog.records)
+    # The next deployment starts with a clean slate.
+    fake.release_error = None
+    await d.deploy(req(tmp_path))
+    assert d.release_error is None and d.held_devices == []
+    await wait_until(lambda: d.state is DeployState.READY)
+    assert await d.shutdown(timeout=5) == []
+
+
+async def test_shutdown_reports_failed_release_when_deployed(tmp_path, caplog):
+    d = Deployment(FakeRuntime(release_error=RuntimeError("stuck")).factory)
+    await d.deploy(req(tmp_path))
+    await wait_until(lambda: d.state is DeployState.READY)
+    with caplog.at_level(logging.WARNING, logger="boardfarm_ui.deployment"):
+        assert await d.shutdown(timeout=5) == ["dut"]
+    assert d.state is DeployState.IDLE
+    assert any("may still be held: dut" in r.getMessage() for r in caplog.records)
+
+
+async def test_shell_refused_unless_ready_or_failed(tmp_path):
+    gate = threading.Event()
+    fake = FakeRuntime(boot_gate=gate)
+    d = Deployment(fake.factory)
+    with pytest.raises(RuntimeError):
+        d.shell()
+    await d.deploy(req(tmp_path))
+    await wait_until(lambda: "boot" in fake.calls)
+    with pytest.raises(RuntimeError):
+        d.shell()  # booting
+    await d.release()
+    with pytest.raises(RuntimeError):
+        d.shell()  # releasing
+    gate.set()
+    await wait_until(lambda: d.state is DeployState.IDLE)
+
+
+async def test_unexpected_start_failure_ends_failed(tmp_path, monkeypatch):
+    def broken_registry(*args):
+        raise RuntimeError("registry bug")
+
+    monkeypatch.setattr("boardfarm_ui.deployment.ConsoleRegistry", broken_registry)
+    fake = FakeRuntime()
+    d = Deployment(fake.factory)
+    await d.deploy(req(tmp_path))
+    assert d.state is DeployState.FAILED
+    assert "registry bug" in d.error
+    await d.release()
+    assert d.state is DeployState.IDLE
+    assert fake.calls[-1] == "release:failed"

@@ -105,6 +105,10 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self.state = DeployState.IDLE
         self.board: str | None = None
         self.error: str | None = None
+        # Set when the last release's device teardown raised (formatted
+        # traceback), with the devices that may therefore still be held.
+        self.release_error: str | None = None
+        self.held_devices: list[str] = []
         self.log: EventBuffer | None = None
         self.consoles: ConsoleRegistry | None = None
         self.queue: ExecutionQueue | None = None
@@ -159,6 +163,8 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self._request = req
         self.board = req.board
         self.error = None
+        self.release_error = None
+        self.held_devices = []
         self.release_pending = False
         self._booted = False
         self._idle.clear()
@@ -187,18 +193,16 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
 
         try:
             await queue.submit(configure, mode="sync")
+            # Released while the devices were being built: no point booting.
+            if not self.release_pending:
+                self.consoles = ConsoleRegistry(queue, asyncio.get_running_loop())
+                await queue.submit(
+                    self.runtime.boot_blocking, mode="async", on_done=self._boot_done
+                )
+                return
         except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             self.error = _format_error(exc)
-            self._boot_ended()
-            return
-        if self.release_pending:
-            # Released while the devices were being built: no point booting.
-            self._boot_ended()
-            return
-        self.consoles = ConsoleRegistry(queue, asyncio.get_running_loop())
-        await queue.submit(
-            self.runtime.boot_blocking, mode="async", on_done=self._boot_done
-        )
+        self._boot_ended()
 
     def _boot_done(self, job: Job) -> None:
         # On the event loop, once the boot job finished, failed or was cancelled.
@@ -248,10 +252,13 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         """Return the Python shell bridge over the deployed runtime.
 
         :return: the shell bridge, created on first use
-        :raises RuntimeError: when no devices are registered
+        :raises RuntimeError: unless the state is ``READY`` or ``FAILED`` with
+            devices registered (a shell created while releasing would
+            outlive the release)
         """
         consoles, runtime = self.consoles, self.runtime
-        if consoles is None or runtime is None:
+        ready = self.state in (DeployState.READY, DeployState.FAILED)
+        if not ready or consoles is None or runtime is None:
             msg = "nothing is deployed"
             raise RuntimeError(msg)
         return consoles.shell(lambda: build_shell_namespace(runtime))
@@ -273,7 +280,9 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         ``RELEASING``) and returns. Otherwise it closes every console and the
         shell, drops queued jobs, releases the devices (bypassing holds) and
         always ends capture and the queue, back to ``IDLE``. A failing
-        teardown is logged, never raised. Concurrent calls share one release;
+        teardown is logged, never raised; a failing device release is also
+        recorded in ``release_error`` and ``held_devices`` (before the
+        ``IDLE`` change is announced). Concurrent calls share one release;
         cancelling the caller does not cut it short.
         """
         if self.state is DeployState.IDLE:
@@ -319,8 +328,10 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
                             mode="sync",
                             bypass_holds=True,
                         )
-                    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+                    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
                         _log.exception("releasing %s failed", self.board)
+                        self.release_error = _format_error(exc)
+                        self.held_devices = self._inventory_device_names()
         finally:
             if capture is not None:
                 capture.uninstall()
@@ -341,22 +352,32 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         """Release whatever is deployed, waiting at most *timeout* seconds.
 
         :param timeout: seconds to wait for the deployment to reach ``IDLE``
-        :return: device names that may still be held (empty on success)
+        :return: device names that may still be held (empty on success):
+            on a timeout, or when the (last) release's teardown failed
         """
-        if self.state is DeployState.IDLE:
-            return []
-        try:
-            async with asyncio.timeout(timeout):
-                await self.release()
-                await self._idle.wait()
-        except TimeoutError:
-            held = [d.get("name", "") for d in self._inventory_devices()]
-            held = [name for name in held if name] or [self.board or "?"]
+        if self.state is not DeployState.IDLE:
+            try:
+                async with asyncio.timeout(timeout):
+                    await self.release()
+                    await self._idle.wait()
+            except TimeoutError:
+                held = self._inventory_device_names()
+                _log.warning(
+                    "deployment of %s not released after %ss; "
+                    "devices may still be held: %s",
+                    self.board,
+                    timeout,
+                    ", ".join(held),
+                )
+                return held
+        if self.held_devices:
             _log.warning(
-                "deployment of %s not released after %ss; devices may still be held: %s",
+                "releasing %s failed; devices may still be held: %s",
                 self.board,
-                timeout,
-                ", ".join(held),
+                ", ".join(self.held_devices),
             )
-            return held
-        return []
+        return list(self.held_devices)
+
+    def _inventory_device_names(self) -> list[str]:
+        names = [d.get("name", "") for d in self._inventory_devices()]
+        return [name for name in names if name] or [self.board or "?"]

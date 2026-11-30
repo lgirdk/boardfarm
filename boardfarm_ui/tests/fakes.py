@@ -89,12 +89,14 @@ class FakeRuntime:
         *,
         resolve_error: Exception | None = None,
         boot_error: Exception | None = None,
+        release_error: Exception | None = None,
         boot_gate: threading.Event | None = None,
         log_on_boot: str | None = None,
         devices: dict[str, Any] | None = None,
     ) -> None:
         self.resolve_error = resolve_error
         self.boot_error = boot_error
+        self.release_error = release_error
         self.boot_gate = boot_gate
         self.log_on_boot = log_on_boot
         self.devices = devices
@@ -144,6 +146,8 @@ class FakeRuntime:
 
     def release(self, deployment_status: dict[str, Any]) -> None:
         self.calls.append(f"release:{deployment_status['status']}")
+        if self.release_error:
+            raise self.release_error
 
 
 def fake_deploy_request(tmp_path: Path, **overrides: Any) -> DeployRequest:
