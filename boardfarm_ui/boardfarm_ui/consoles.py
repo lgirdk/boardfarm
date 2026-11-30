@@ -205,10 +205,13 @@ class ConsoleBridge:  # pylint: disable=too-many-instance-attributes
         await asyncio.shield(self._release())
 
     async def _release(self) -> None:
-        taking, self._taking = self._taking, None
-        if taking is not None:
-            taking.cancel()
+        # Under the lock: a take queued ahead of this release on the lock
+        # must be seen (and aborted) too. The take's locked section has no
+        # await and the pending task never takes the lock, so this is quick.
         async with self._lock:
+            taking, self._taking = self._taking, None
+            if taking is not None:
+                taking.cancel()
             await self._detach()
 
     async def _detach(self) -> None:
@@ -376,13 +379,16 @@ class ShellBridge:
         await asyncio.shield(self._close())
 
     async def _close(self) -> None:
-        opening, self._opening = self._opening, None
-        if opening is not None:
-            opening.cancel()
-            # Its outcome was the opener's to report.
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await opening
+        # Under the lock: an open queued ahead of this close on the lock must
+        # be seen (and aborted) too. The pending open never takes the lock,
+        # so awaiting it here cannot deadlock.
         async with self._lock:
+            opening, self._opening = self._opening, None
+            if opening is not None:
+                opening.cancel()
+                # Its outcome was the opener's to report.
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await opening
             shell, self._shell = self._shell, None
             self.is_open = False
             try:

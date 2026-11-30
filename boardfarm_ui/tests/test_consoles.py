@@ -240,6 +240,56 @@ async def test_pending_shell_open_is_aborted_without_waiting(q, abort):
         await shell.close()
 
 
+async def _until_locked(bridge):
+    while not bridge._lock.locked():
+        await asyncio.sleep(0)
+
+
+async def test_release_queued_behind_a_take_aborts_it(cat, q):
+    # R1 stops the threads under the lock; take T queues on the lock; R2
+    # queues behind T. R2 must abort T's pending take, not just drop the hold.
+    br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
+    await br.take_control()
+    gate = threading.Event()
+    job = await q.submit(gate.wait, mode="async", devices=frozenset({"dut"}), bypass_holds=True)
+    try:
+        await wait_until(lambda: job.state is JobState.RUNNING)
+        r1 = asyncio.create_task(br.release_control())
+        await _until_locked(br)
+        take = asyncio.create_task(br.take_control())
+        await asyncio.sleep(0)
+        r2 = asyncio.create_task(br.release_control())
+        await asyncio.wait_for(asyncio.gather(r1, r2), _TIMEOUT)
+        await asyncio.wait_for(take, 1)  # aborted by R2: returns quietly
+        assert not q.holds.is_held("dut")
+        gate.set()
+        await wait_until(lambda: job.state is JobState.DONE)
+        await asyncio.sleep(0.1)
+        assert not br.controlled and not _bridge_threads()
+    finally:
+        gate.set()
+        await br.close()
+
+
+async def test_close_queued_behind_an_open_aborts_it(q):
+    # C1 ends the REPL under the lock; open O queues on the lock; C2 queues
+    # behind O. C2 must close what O starts, leaving no REPL behind.
+    shell = ShellBridge({"x": 1}, q, asyncio.get_running_loop())
+    await shell.open()
+    try:
+        c1 = asyncio.create_task(shell.close())
+        await _until_locked(shell)
+        opening = asyncio.create_task(shell.open())
+        await asyncio.sleep(0)
+        c2 = asyncio.create_task(shell.close())
+        await asyncio.wait_for(asyncio.gather(c1, opening, c2), _TIMEOUT)
+        await asyncio.sleep(0.5)
+        assert not shell.is_open and not q.holds.is_held(ALL)
+        assert not _bridge_threads()
+    finally:
+        await shell.close()
+
+
 async def test_concurrent_take_control_callers_share_one_take(cat, q):
     br = ConsoleBridge("dut", "console", cat, q, asyncio.get_running_loop())
     gate, job = await _running_job(q, frozenset({"dut"}))
