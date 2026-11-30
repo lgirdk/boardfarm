@@ -1,9 +1,10 @@
+import asyncio
 import json
 import subprocess
 
 import pytest
 
-from boardfarm_ui.run_executor import RunBusy, RunStartError, TestRunExecutor
+from boardfarm_ui.run_executor import ActiveRun, RunBusy, RunStartError, TestRunExecutor
 from boardfarm_ui.runners import default_runners
 from boardfarm_ui.runs import read_record
 from tests.fakes import FakeRunner, req, wait_for_line
@@ -62,3 +63,47 @@ async def test_start_unwritable_results_dir(tmp_path):
             await ex.start(req(tmp_path, runner="fake"))
     finally:
         ro.chmod(0o700)
+
+
+async def test_huge_line_is_streamed_and_run_finishes(tmp_path):
+    ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner("print('x' * 70000); print('end')")})
+    run = await ex.start(req(tmp_path, runner="fake"))
+    await asyncio.wait_for(ex.wait(), 10)
+    assert [len(x) for x in run.lines] == [70000, 3]
+    assert read_record(run.run_dir).outcome == "passed"
+
+
+async def test_concurrent_starts_exactly_one_wins(tmp_path):
+    ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner("import time; time.sleep(5)")})
+    try:
+        results = await asyncio.gather(
+            ex.start(req(tmp_path, runner="fake")),
+            ex.start(req(tmp_path, runner="fake")),
+            return_exceptions=True,
+        )
+        assert sum(isinstance(r, RunBusy) for r in results) == 1
+        assert sum(isinstance(r, ActiveRun) for r in results) == 1
+    finally:
+        await ex.stop(grace=1)
+
+
+async def test_grandchild_holding_stdout_does_not_block_finish(tmp_path):
+    script = "import subprocess; subprocess.Popen(['sleep','60']); print('bye')"
+    ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner(script)})
+    run = await ex.start(req(tmp_path, runner="fake"))
+    await asyncio.wait_for(ex.wait(), 8)
+    assert read_record(run.run_dir).outcome == "passed"
+    assert subprocess.run(["pgrep", "-g", str(run.pgid)], capture_output=True).stdout == b""
+
+
+async def test_stop_is_bounded_with_setsid_straggler_holding_pipe(tmp_path):
+    script = ("import subprocess,time; subprocess.Popen(['sleep','60'], start_new_session=True);"
+              "print('ready', flush=True); time.sleep(60)")
+    ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner(script)})
+    run = await ex.start(req(tmp_path, runner="fake"))
+    try:
+        await wait_for_line(run, "ready")
+        await asyncio.wait_for(ex.stop(grace=0.5), 8)
+        assert read_record(run.run_dir).outcome == "cancelled"
+    finally:
+        subprocess.run(["pkill", "-f", "^sleep 60$"], check=False)
