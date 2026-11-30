@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=boardfarm
+Comment=Local UI for boardfarm
+Exec=boardfarm-ui --native
+Terminal=false
+Categories=Development;
