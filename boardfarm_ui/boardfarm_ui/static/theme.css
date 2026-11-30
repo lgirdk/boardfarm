@@ -1,0 +1,526 @@
+/*
+ * boardfarm-ui theme.
+ *
+ * Design tokens and utility classes copied from
+ * boardfarm-studio/boardfarm_frontend/src/index.css (plain CSS, no Tailwind
+ * layers). Three themes:
+ *   :root                     = classic (dark)
+ *   [data-theme="blueprint"]  = light, drafting blue accent
+ *   [data-theme="evergreen"]  = light, deep forest accent
+ *
+ * Fonts are vendored under ./fonts (SIL OFL 1.1, see LICENSE-*.txt).
+ *
+ * This sheet is deliberately unlayered: NiceGUI puts Quasar and Tailwind in
+ * cascade layers, and unlayered rules win over all of them.
+ */
+
+/* ===== Fonts ===== */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/inter-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/inter-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/inter-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2");
+}
+
+/* ===== Design tokens (studio index.css lines 19-308) ===== */
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: 8 10 15;
+  --bg2: 12 15 22;
+  --canvas: 8 10 15;
+  --sidebar: 16 20 28;
+  --surface: 18 22 31;
+  --surface-raised: 24 29 40;
+  --surface-inset: 9 11 17;
+  --surface-3: 31 37 49;
+
+  /* hairlines */
+  --border: 34 42 55;
+  --border-strong: 46 55 69;
+
+  /* text */
+  --foreground: 237 241 247;
+  --muted: 148 160 176;
+  --faint: 90 100 114;
+
+  /* interactive */
+  --accent: 124 140 255;
+  --accent-fg: 8 10 15;
+  --accent2: 167 139 250;
+  --highlight: 34 211 238;
+  --highlight-fg: 8 10 15;
+
+  /* status */
+  --ok: 61 220 151;
+  --danger: 255 122 122;
+  --running: 90 169 255;
+  --warning: 255 197 90;
+  --idle: 46 56 70;
+
+  /* area identity */
+  --area-docsis: 34 211 238;
+  --area-voice: 167 139 250;
+  --area-wifi: 45 212 191;
+  --area-tr069: 244 114 182;
+  --area-net: 125 211 252;
+  --area-prov: 253 186 116;
+
+  /* glass overlays — white tints on dark bg */
+  --glass: 255 255 255;
+  --glass-card-from: 0.03;
+  --glass-card-inset: rgba(255,255,255,0.045);
+  --glass-card-shadow: 0 10px 28px -18px rgba(0,0,0,0.9);
+  --glass-hover: 0.045;
+  --glass-dock-from: rgba(18,22,31,0.92);
+  --glass-dock-to: rgba(12,15,22,0.55);
+  --glass-veil: rgba(4,6,10,0.66);
+  --glass-footer: rgba(255,255,255,0.016);
+
+  /* button gradient */
+  --btn-from: 139 153 255;
+  --btn-to: 106 121 242;
+  --btn-border: 119 132 248;
+  --btn-shadow: 124 140 255;
+  --btn-ghost-hover: rgba(255,255,255,0.05);
+  --btn-secondary-from: rgba(255,255,255,0.05);
+  --btn-secondary-to: rgba(255,255,255,0.01);
+  --btn-secondary-hover-from: rgba(255,255,255,0.085);
+  --btn-secondary-hover-to: rgba(255,255,255,0.02);
+  --btn-secondary-hover-border: 60 71 86;
+
+  /* console (always dark in all themes) */
+  --console-bg: 9 11 17;
+  --console-fg: 221 227 234;
+  --console-ts: 105 113 124;
+  --console-src: 127 178 232;
+  --console-ok: 91 228 155;
+  --console-warn: 251 191 36;
+  --console-err: 255 138 138;
+
+  /* code blocks — dark theme uses inset surface */
+  --code-bg: 9 11 17;
+  --code-fg: 237 241 247;
+  --code-kw: 124 140 255;
+  --code-str: 61 220 151;
+  --code-num: 255 197 90;
+  --code-cm: 90 100 114;
+  --code-dec: 196 167 247;
+
+  /* focus ring */
+  --focus-ring: rgba(124,140,255,0.22);
+
+  /* ambient glow for body background */
+  --body-glow1: rgba(124,140,255,0.09);
+  --body-glow2: rgba(167,139,250,0.055);
+
+  /* timing */
+  --ease: cubic-bezier(0.22, 0.72, 0.24, 1);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ * BLUEPRINT — cool blue-grey paper, deep drafting blue accent.
+ * Technical drawing aesthetic. Tight corners, shadows not glows.
+ * ═══════════════════════════════════════════════════════════════════ */
+[data-theme="blueprint"] {
+  color-scheme: light;
+
+  /* surfaces */
+  --bg: 237 241 245;
+  --bg2: 245 248 250;
+  --canvas: 237 241 245;
+  --sidebar: 237 241 245;
+  --surface: 250 252 253;
+  --surface-raised: 237 241 245;
+  --surface-inset: 243 246 249;     /* light inset for code/textareas */
+  --surface-3: 226 233 239;
+
+  /* hairlines */
+  --border: 213 222 230;
+  --border-strong: 176 190 203;
+
+  /* text — all pass AA on --surface */
+  --foreground: 15 21 26;            /* 17.9:1 */
+  --muted: 65 76 89;                /* 8.5:1 */
+  --faint: 94 105 117;              /* 5.4:1 */
+
+  /* interactive — drafting blue */
+  --accent: 11 74 115;              /* 9.1:1 on card */
+  --accent-fg: 255 255 255;
+  --accent2: 14 116 144;
+  --highlight: 11 74 115;
+  --highlight-fg: 255 255 255;
+
+  /* status — darkened for light bg, all ≥4.7:1 */
+  --ok: 15 95 57;                   /* #0F5F39 7.5:1 */
+  --danger: 163 30 23;              /* #A31E17 7.4:1 */
+  --running: 27 116 184;            /* #1B74B8 4.8:1 */
+  --warning: 122 78 0;              /* #7A4E00 7.0:1 */
+  --idle: 195 205 214;
+
+  /* area identity — darkened for light bg */
+  --area-docsis: 10 100 120;
+  --area-voice: 91 33 182;
+  --area-wifi: 13 97 87;
+  --area-tr069: 150 24 90;
+  --area-net: 27 77 187;
+  --area-prov: 154 74 10;
+
+  /* glass — dark tints on light bg */
+  --glass: 0 0 0;
+  --glass-card-from: 0;
+  --glass-card-inset: none;
+  --glass-card-shadow: 0 1px 2px rgba(18,24,29,0.07), 0 6px 14px -10px rgba(18,24,29,0.18);
+  --glass-hover: 0.04;
+  --glass-dock-from: rgba(237,241,245,0.94);
+  --glass-dock-to: rgba(245,248,250,0.7);
+  --glass-veil: rgba(15,21,26,0.32);
+  --glass-footer: rgba(0,0,0,0.025);
+
+  /* button gradient */
+  --btn-from: 16 100 155;
+  --btn-to: 11 74 115;
+  --btn-border: 14 88 138;
+  --btn-shadow: 11 74 115;
+  --btn-ghost-hover: rgba(0,0,0,0.05);
+  --btn-secondary-from: rgba(0,0,0,0.03);
+  --btn-secondary-to: rgba(0,0,0,0.01);
+  --btn-secondary-hover-from: rgba(0,0,0,0.06);
+  --btn-secondary-hover-to: rgba(0,0,0,0.02);
+  --btn-secondary-hover-border: 165 178 192;
+
+  /* console — always dark */
+  --console-bg: 17 22 27;
+  --console-fg: 221 227 234;
+  --console-ts: 136 146 160;
+  --console-src: 127 196 245;
+  --console-ok: 91 228 155;
+  --console-warn: 251 191 36;
+  --console-err: 255 138 138;
+
+  /* code blocks — light in blueprint */
+  --code-bg: 243 246 249;
+  --code-fg: 26 32 39;
+  --code-kw: 11 74 115;
+  --code-str: 15 95 57;
+  --code-num: 138 75 0;
+  --code-cm: 94 105 117;
+  --code-dec: 107 33 168;
+
+  /* focus ring */
+  --focus-ring: rgba(11,74,115,0.22);
+
+  /* body background — no glow, clean flat gradient */
+  --body-glow1: rgba(11,74,115,0.04);
+  --body-glow2: rgba(14,116,144,0.025);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ * EVERGREEN — soft mint paper, deep forest green accent.
+ * Calm, natural, "systems healthy." Red failures POP.
+ * ═══════════════════════════════════════════════════════════════════ */
+[data-theme="evergreen"] {
+  color-scheme: light;
+
+  /* surfaces */
+  --bg: 236 245 237;                /* #ECF5ED soft mint */
+  --bg2: 243 250 244;
+  --canvas: 236 245 237;
+  --sidebar: 236 245 237;
+  --surface: 247 251 247;           /* #F7FBF7 mint-tinted white */
+  --surface-raised: 234 241 235;
+  --surface-inset: 240 246 240;     /* light mint inset for code/textareas */
+  --surface-3: 218 229 220;
+
+  /* hairlines */
+  --border: 205 218 208;
+  --border-strong: 176 194 180;
+
+  /* text */
+  --foreground: 15 21 26;           /* 16.5:1 */
+  --muted: 61 74 68;               /* 8.1:1 */
+  --faint: 94 105 117;              /* 5.0:1 */
+
+  /* interactive — deep forest */
+  --accent: 27 67 50;              /* #1B4332  9.9:1 on bg */
+  --accent-fg: 255 255 255;         /* 11.1:1 on accent */
+  --accent2: 20 83 51;
+  --highlight: 27 67 50;
+  --highlight-fg: 255 255 255;
+
+  /* status — tuned for mint bg */
+  --ok: 10 92 51;                   /* #0A5C33 7.3:1 */
+  --danger: 185 28 28;              /* #B91C1C 5.8:1 */
+  --running: 21 88 168;             /* #1558A8 6.3:1 */
+  --warning: 122 68 0;              /* #7A4400 7.1:1 */
+  --idle: 195 205 198;
+
+  /* area identity */
+  --area-docsis: 10 100 120;
+  --area-voice: 91 33 182;
+  --area-wifi: 13 97 87;
+  --area-tr069: 150 24 90;
+  --area-net: 27 77 187;
+  --area-prov: 154 74 10;
+
+  /* glass — dark tints on light bg */
+  --glass: 0 0 0;
+  --glass-card-from: 0;
+  --glass-card-inset: none;
+  --glass-card-shadow: 0 1px 2px rgba(15,26,18,0.06), 0 6px 14px -10px rgba(15,26,18,0.16);
+  --glass-hover: 0.04;
+  --glass-dock-from: rgba(236,245,237,0.94);
+  --glass-dock-to: rgba(243,250,244,0.7);
+  --glass-veil: rgba(15,21,18,0.28);
+  --glass-footer: rgba(0,0,0,0.025);
+
+  /* button gradient */
+  --btn-from: 35 85 60;
+  --btn-to: 27 67 50;
+  --btn-border: 30 76 55;
+  --btn-shadow: 27 67 50;
+  --btn-ghost-hover: rgba(0,0,0,0.05);
+  --btn-secondary-from: rgba(0,0,0,0.03);
+  --btn-secondary-to: rgba(0,0,0,0.01);
+  --btn-secondary-hover-from: rgba(0,0,0,0.06);
+  --btn-secondary-hover-to: rgba(0,0,0,0.02);
+  --btn-secondary-hover-border: 158 178 163;
+
+  /* console — always dark */
+  --console-bg: 17 22 27;
+  --console-fg: 221 227 234;
+  --console-ts: 136 146 160;
+  --console-src: 127 196 245;
+  --console-ok: 91 228 155;
+  --console-warn: 251 191 36;
+  --console-err: 255 138 138;
+
+  /* code blocks — light mint tinted */
+  --code-bg: 240 246 240;
+  --code-fg: 26 32 30;
+  --code-kw: 27 67 50;
+  --code-str: 10 92 51;
+  --code-num: 139 69 19;
+  --code-cm: 94 105 117;
+  --code-dec: 107 33 168;
+
+  /* focus ring */
+  --focus-ring: rgba(27,67,50,0.22);
+
+  /* body background */
+  --body-glow1: rgba(27,67,50,0.035);
+  --body-glow2: rgba(21,88,168,0.025);
+}
+
+
+/* ===== Base ===== */
+body,
+body.body--dark,
+body.body--light {
+  background: rgb(var(--bg));
+  color: rgb(var(--foreground));
+  font-family: Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6, .disp,
+.text-h1, .text-h2, .text-h3, .text-h4, .text-h5, .text-h6 {
+  font-family: "Space Grotesk", Inter, system-ui, sans-serif;
+  letter-spacing: -0.024em;
+}
+
+code, pre, kbd, .font-mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+::placeholder {
+  color: rgb(var(--faint));
+  opacity: 1;
+}
+
+/* ===== Brand (studio index.css) ===== */
+.text-brand {
+  background-image: linear-gradient(100deg, rgb(var(--accent)) 0%, rgb(var(--highlight)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ===== Glows (dark themes) / Shadows (light themes) ===== */
+.glow-accent {
+  box-shadow:
+    0 0 0 1px rgb(var(--accent) / 0.35),
+    0 10px 34px -14px rgb(var(--accent) / 0.55);
+}
+
+/* ===== V3 card — adapts via glass tokens ===== */
+.v3-card,
+.q-card,
+.q-card.q-card--dark {
+  background:
+    linear-gradient(180deg, rgb(var(--glass) / var(--glass-card-from)), transparent 44%),
+    rgb(var(--surface));
+  color: rgb(var(--foreground));
+  border: 1px solid rgb(var(--border));
+  border-radius: 16px;
+  box-shadow:
+    var(--glass-card-inset, inset 0 1px 0 rgba(255,255,255,0.045)),
+    var(--glass-card-shadow);
+}
+
+/* ===== Console — always dark ===== */
+.console-panel {
+  background: rgb(var(--console-bg));
+  color: rgb(var(--console-fg));
+  border-color: rgb(var(--console-bg));
+}
+
+/* ===== Primary button — theme-aware gradient ===== */
+.btn-primary {
+  background: linear-gradient(180deg, rgb(var(--btn-from)), rgb(var(--btn-to)));
+  border: 1px solid rgb(var(--btn-border));
+  color: rgb(var(--accent-fg));
+  font-weight: 600;
+  box-shadow: 0 6px 18px -6px rgb(var(--btn-shadow) / 0.5),
+              inset 0 1px 0 rgba(255,255,255,0.25);
+}
+.btn-secondary {
+  background: linear-gradient(180deg, var(--btn-secondary-from), var(--btn-secondary-to));
+  border: 1px solid rgb(var(--border-strong));
+}
+.btn-secondary:hover {
+  background: linear-gradient(180deg, var(--btn-secondary-hover-from), var(--btn-secondary-hover-to));
+  border-color: rgb(var(--btn-secondary-hover-border));
+}
+
+/* ===== Motion: entry ===== */
+.animate-enter {
+  animation: enter 0.34s var(--ease) both;
+}
+@keyframes enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ===== Quasar colour mapping =====
+ * Quasar's .bg-primary / .text-primary are `!important` rules in a cascade
+ * layer, which beat any unlayered `!important`; so point the variables they
+ * read at the theme tokens instead. */
+body {
+  --q-primary: rgb(var(--accent));
+  --q-dark: rgb(var(--surface));
+  --q-dark-page: rgb(var(--bg));
+}
+
+/* ===== App shell ===== */
+.dock {
+  background: linear-gradient(180deg, var(--glass-dock-from), var(--glass-dock-to));
+  border-bottom: 1px solid rgb(var(--border));
+  color: rgb(var(--foreground));
+  backdrop-filter: blur(10px);
+}
+.nav-link {
+  color: rgb(var(--muted));
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+.nav-link:hover { color: rgb(var(--foreground)); }
+.nav-link.nav-active {
+  color: rgb(var(--accent));
+  background: rgb(var(--accent) / 0.12);
+}
+.status-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--border-strong));
+  color: rgb(var(--muted));
+  font-size: 12.5px;
+}
+.tile {
+  color: rgb(var(--foreground));
+  text-decoration: none;
+  transition: transform 0.18s var(--ease);
+}
+.tile:hover { transform: translateY(-2px); }
+.muted { color: rgb(var(--muted)); }

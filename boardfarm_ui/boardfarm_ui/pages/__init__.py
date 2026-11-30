@@ -1,0 +1,11 @@
+"""Page modules and their routes."""
+
+HOME = "/"
+INVENTORY = "/inventory"
+INTERACT = "/interact"
+TERMINAL = "/interact/terminal/{device}/{console}"
+SHELL = "/interact/shell"
+RUN = "/run"
+RESULTS = "/results"
+RESULT = "/results/{run_id}"
+SETTINGS = "/settings"

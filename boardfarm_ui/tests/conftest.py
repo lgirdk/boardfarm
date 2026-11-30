@@ -1,6 +1,7 @@
 """Shared test fixtures."""
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,31 @@ from boardfarm3.lib import device_manager as device_manager_module
 @pytest.fixture(autouse=True)
 def _isolated_config_dir(monkeypatch, tmp_path):
     monkeypatch.setenv("BOARDFARM_UI_CONFIG_DIR", str(tmp_path / "cfg"))
+
+
+@pytest.fixture(autouse=True)
+def _keep_boardfarm_ui_modules():
+    """Undo NiceGUI's module purge after user-simulation tests.
+
+    Its teardown drops the modules of registered page functions and their
+    parent packages (``boardfarm_ui`` itself) from ``sys.modules``; put them
+    back so every test sees one module graph (string-path monkeypatching and
+    ``isinstance`` checks rely on it).
+    """
+    saved = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == "boardfarm_ui" or name.startswith("boardfarm_ui.")
+    }
+    yield
+    for name, module in saved.items():
+        sys.modules.setdefault(name, module)
+
+
+@pytest.fixture(autouse=True)
+def _ui_test_results_dir(monkeypatch, tmp_path):
+    """Results directory used by ``tests/ui_main.py``."""
+    monkeypatch.setenv("BOARDFARM_UI_TEST_RESULTS", str(tmp_path / "results"))
 
 
 @pytest.fixture(autouse=True)

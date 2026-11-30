@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -96,6 +97,16 @@ class InventoryStore:
             self._env_paths.remove(path)
         self._env_data.pop(path, None)
         self._errors.pop(path, None)
+
+    def restore(self, inventories: Iterable[Path], envs: Iterable[Path]) -> dict[Path, str]:
+        """Track files without raising: a file that fails to load stays
+        listed with its error in :attr:`errors`, as after :meth:`reload`.
+        """
+        for paths, new in ((self._inv_paths, inventories), (self._env_paths, envs)):
+            for path in (Path(p).resolve() for p in new):
+                if path not in paths:
+                    paths.append(path)
+        return self.reload()
 
     def reload(self) -> dict[Path, str]:
         self._errors = {}

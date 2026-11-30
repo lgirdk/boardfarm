@@ -66,3 +66,12 @@ def test_location_conflict_marks_boards(tmp_path):
     st = InventoryStore(); st.add_inventory(mk("a", "x")); st.add_inventory(mk("b", "y"))
     assert [b.conflict for b in st.boards()] == [True, True]
     with pytest.raises(KeyError): st.board_devices("nope")
+
+
+def test_restore_keeps_unloadable_file_listed_with_error(example_inv, tmp_path):
+    missing = tmp_path / "gone.json"
+    st = InventoryStore(); st.restore([example_inv, missing, example_inv], [missing])
+    assert st.inventories == [example_inv.resolve(), missing.resolve()]
+    assert st.envs == [missing.resolve()]
+    assert set(st.errors) == {missing.resolve()}
+    assert [b.name for b in st.boards()] == ["prplos-docker-1"]
