@@ -42,6 +42,7 @@ def create(argv: list[str] | None = None) -> AppState:
         inventories=[Path(p) for p in args.inventory],
         envs=[Path(p) for p in args.env],
     )
+    state.native = args.native
     build_app(state)
     return state
 

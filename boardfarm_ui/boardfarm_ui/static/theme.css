@@ -484,11 +484,13 @@ code, pre, kbd, .font-mono {
 /* ===== Quasar colour mapping =====
  * Quasar's .bg-primary / .text-primary are `!important` rules in a cascade
  * layer, which beat any unlayered `!important`; so point the variables they
- * read at the theme tokens instead. */
+ * read at the theme tokens instead. Quasar (and ui.colors) set these
+ * variables as normal inline styles on <body> at boot, so these must be
+ * `!important` to win over them. */
 body {
-  --q-primary: rgb(var(--accent));
-  --q-dark: rgb(var(--surface));
-  --q-dark-page: rgb(var(--bg));
+  --q-primary: rgb(var(--accent)) !important;
+  --q-dark: rgb(var(--surface)) !important;
+  --q-dark-page: rgb(var(--bg)) !important;
 }
 
 /* ===== App shell ===== */

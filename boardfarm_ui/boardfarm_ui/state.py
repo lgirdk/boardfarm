@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -17,6 +18,14 @@ _LOGGER = logging.getLogger(__name__)
 
 _STATE: AppState | None = None
 
+# Closing the native window ends in NiceGUI's stop_and_exit(), which waits
+# at most 30 s for the on_shutdown handlers before os._exit(); the whole
+# shutdown must fit in that. executor.stop() itself is only bounded at
+# grace + 10 s, hence the outer budget.
+NATIVE_STOP_GRACE = 5.0
+NATIVE_STOP_BUDGET = 7.0
+NATIVE_RELEASE_TIMEOUT = 20.0
+
 
 @dataclass
 class AppState:  # pylint: disable=too-many-instance-attributes
@@ -29,19 +38,32 @@ class AppState:  # pylint: disable=too-many-instance-attributes
     deployment: Deployment
     executor: TestRunExecutor
     runners: dict[str, TestRunner]
+    native: bool = False
 
     def save(self) -> None:
         """Write the settings to disk."""
         save_settings(self.settings, self.settings_file)
 
     async def shutdown(self) -> None:
-        """Stop an active test run, then release the deployment."""
+        """Stop an active test run, then release the deployment.
+
+        In native mode both steps are bounded to fit NiceGUI's 30 s exit wait.
+        """
         try:
             if self.executor.active is not None:
-                await self.executor.stop()
+                if self.native:
+                    async with asyncio.timeout(NATIVE_STOP_BUDGET):
+                        await self.executor.stop(grace=NATIVE_STOP_GRACE)
+                else:
+                    await self.executor.stop()
+        except TimeoutError:
+            _LOGGER.warning("test run did not stop within %ss", NATIVE_STOP_BUDGET)
         except Exception:  # pylint: disable=broad-exception-caught
             _LOGGER.exception("stopping the active test run failed")
-        held = await self.deployment.shutdown()
+        if self.native:
+            held = await self.deployment.shutdown(timeout=NATIVE_RELEASE_TIMEOUT)
+        else:
+            held = await self.deployment.shutdown()
         if held:
             _LOGGER.warning("shut down; devices may still be held: %s", ", ".join(held))
 

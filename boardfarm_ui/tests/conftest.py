@@ -21,6 +21,10 @@ def _keep_boardfarm_ui_modules():
     parent packages (``boardfarm_ui`` itself) from ``sys.modules``; put them
     back so every test sees one module graph (string-path monkeypatching and
     ``isinstance`` checks rely on it).
+
+    So pages must be registered with ``ui.page(route)(fn)`` inside
+    ``build_app``, never with ``@ui.page`` at import time: a restored module
+    is not re-imported, so its decorators would not run again.
     """
     saved = {
         name: module
