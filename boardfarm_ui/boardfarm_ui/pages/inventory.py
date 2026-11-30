@@ -112,13 +112,12 @@ def page() -> None:
             paths = state.settings.envs
             if selected_env[0] == path:
                 selected_env[0] = None
-        if str(path) in paths:
-            paths.remove(str(path))
+        paths[:] = [p for p in paths if Path(p).resolve() != path]
         _save(state)
         content.refresh()
 
     async def browse(kind: str, field: ui.input) -> None:
-        picked = await LocalFilePicker(Path(field.value or Path.cwd()).parent)
+        picked = await LocalFilePicker(Path(field.value).parent if field.value else Path.cwd())
         if picked is not None:
             field.set_value(str(picked))
 

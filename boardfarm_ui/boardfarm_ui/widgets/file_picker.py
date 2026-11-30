@@ -7,6 +7,35 @@ from pathlib import Path
 from nicegui import ui
 
 
+def list_entries(
+    directory: Path, *, suffix: str = ".json", pick_dir: bool = False
+) -> list[tuple[str, Path]]:
+    """Rows to display for ``directory``: ``..`` first (unless at the root),
+    then visible subfolders, then (unless ``pick_dir``) files ending in ``suffix``.
+    An unreadable directory yields only the ``..`` row.
+    """
+    rows: list[tuple[str, Path]] = []
+    if directory.parent != directory:
+        rows.append(("..", directory.parent))
+    try:
+        children = list(directory.iterdir())
+        dirs = sorted(
+            (p for p in children if p.is_dir() and not p.name.startswith(".")),
+            key=lambda p: p.name.lower(),
+        )
+        files = (
+            []
+            if pick_dir
+            else sorted(
+                (p for p in children if p.is_file() and p.name.endswith(suffix)),
+                key=lambda p: p.name.lower(),
+            )
+        )
+    except OSError:
+        return rows
+    return rows + [(p.name + ("/" if p.is_dir() else ""), p) for p in dirs + files]
+
+
 class LocalFilePicker(ui.dialog):
     """Pick a file (or, with ``pick_dir``, a folder) from the local disk.
 
@@ -33,32 +62,10 @@ class LocalFilePicker(ui.dialog):
                 ui.button("Cancel", on_click=lambda: self.submit(None)).props("flat")
         self._refresh()
 
-    def _entries(self) -> list[Path]:
-        try:
-            children = list(self.directory.iterdir())
-        except OSError:
-            return []
-        dirs = sorted(
-            (p for p in children if p.is_dir() and not p.name.startswith(".")),
-            key=lambda p: p.name.lower(),
-        )
-        files = (
-            []
-            if self.pick_dir
-            else sorted(
-                (p for p in children if p.is_file() and p.name.endswith(self.suffix)),
-                key=lambda p: p.name.lower(),
-            )
-        )
-        return dirs + files
-
     def _refresh(self) -> None:
         self._title.set_text(str(self.directory))
         self._list.clear()
-        rows: list[tuple[str, Path]] = []
-        if self.directory.parent != self.directory:
-            rows.append(("..", self.directory.parent))
-        rows += [(p.name + ("/" if p.is_dir() else ""), p) for p in self._entries()]
+        rows = list_entries(self.directory, suffix=self.suffix, pick_dir=self.pick_dir)
         with self._list:
             for label, path in rows:
                 item = ui.label(label).classes(

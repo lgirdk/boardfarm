@@ -1,5 +1,7 @@
 """Inventory & Environments page."""
 
+from nicegui import ui
+
 from boardfarm_ui.settings import load_settings, settings_path
 from boardfarm_ui.state import get_state
 
@@ -35,3 +37,61 @@ async def test_env_json_viewer(user, example_env):
     await user.open("/inventory")
     user.find(example_env.name).click()
     await user.should_see("environment_def")
+
+
+async def test_bad_file_not_remembered(user, tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{")
+    await user.open("/inventory")
+    user.find("Path to inventory.json").type(str(bad))
+    user.find("Add inventory").click()
+    await user.should_see("bad.json")
+    assert load_settings(settings_path()).inventories == []
+    assert get_state().store.inventories == []
+
+
+async def test_remove_inventory(user, example_inv):
+    get_state().store.add_inventory(example_inv)
+    get_state().settings.inventories.append(str(example_inv.resolve()))
+    get_state().save()
+    await user.open("/inventory")
+    await user.should_see("Boards: prplos-docker-1")
+    user.find(kind=ui.button, content="close").click()
+    await user.should_not_see("Boards: prplos-docker-1")
+    assert load_settings(settings_path()).inventories == []
+
+
+async def test_remove_env_clears_viewer(user, example_env):
+    get_state().store.add_env(example_env)
+    get_state().settings.envs.append(str(example_env.resolve()))
+    get_state().save()
+    await user.open("/inventory")
+    user.find(example_env.name).click()
+    await user.should_see("environment_def")
+    user.find(kind=ui.button, content="close").click()
+    await user.should_not_see("environment_def")
+    assert load_settings(settings_path()).envs == []
+
+
+async def test_reload_after_delete_shows_error(user, example_inv):
+    get_state().store.add_inventory(example_inv)
+    await user.open("/inventory")
+    await user.should_see("Boards: prplos-docker-1")
+    example_inv.unlink()
+    user.find("Reload from disk").click()
+    await user.should_see("No such file")
+    await user.should_not_see("Boards: prplos-docker-1")
+
+
+async def test_browse_picks_file(user, tmp_path, monkeypatch):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "inv.json").write_text("{}")
+    monkeypatch.chdir(tmp_path)
+    await user.open("/inventory")
+    user.find("Browse…").click()
+    await user.should_see("sub/")
+    user.find("sub/").trigger("dblclick")
+    await user.should_see("inv.json")
+    user.find("inv.json").trigger("dblclick")
+    await user.should_see(str(sub / "inv.json"))
