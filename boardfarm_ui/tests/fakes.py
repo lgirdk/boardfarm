@@ -32,7 +32,7 @@ class FakeRunner:
         return None
 
     def collect(self, test_dir: Path) -> list[TestItem]:
-        return []
+        return [TestItem("test_fake.py::test_alpha"), TestItem("test_fake.py::test_beta")]
 
     def build(self, spec: RunSpec, run_dir: Path) -> tuple[list[str], dict[str, str]]:
         return [sys.executable, "-c", self.script], {}
