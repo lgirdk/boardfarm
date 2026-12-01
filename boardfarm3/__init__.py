@@ -1,6 +1,6 @@
 """Automated testing of network devices."""
 
-__version__ = "2026.12.1"
+__version__ = "2026.12.2a0"
 
 from pluggy import HookimplMarker, HookspecMarker
 
