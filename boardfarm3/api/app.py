@@ -26,6 +26,7 @@ from starlette.datastructures import Headers
 
 from boardfarm3.api import SESSION_HEADER
 from boardfarm3.api import bundle as bundle_module
+from boardfarm3.api.bootfiles import bootfiles_router
 from boardfarm3.api.bundle import write_bundle
 from boardfarm3.api.console import console_download_name
 from boardfarm3.api.diagnostics import thread_snapshot
@@ -435,6 +436,8 @@ def create_app(  # noqa: C901, PLR0915  # pylint: disable=too-many-locals,too-ma
     app.include_router(terminal_router)
     # WebSocket onto a ptpython REPL on the session's live objects.
     app.include_router(pyshell_router)
+    # DOCSIS boot files on the WAN's tftp directory: list, decompile, push.
+    app.include_router(bootfiles_router)
 
     _plugin_routers, _skipped = load_plugin_routers()
     for _router in _plugin_routers:

@@ -53,6 +53,15 @@ def _number_env(name: str, default: float) -> float:
     return float(raw) if raw else default
 
 
+def _tls_files() -> tuple[str | None, str | None]:
+    cert = os.environ.get("BOARDFARM_CONTROL_TLS_CERT", "").strip() or None
+    key = os.environ.get("BOARDFARM_CONTROL_TLS_KEY", "").strip() or None
+    if (cert is None) != (key is None):
+        msg = "set BOARDFARM_CONTROL_TLS_CERT and BOARDFARM_CONTROL_TLS_KEY together"
+        raise ValueError(msg)
+    return cert, key
+
+
 def _multihost_launcher() -> MultiHostLauncher:
     root = store_root()
     default_registry = os.environ.get("BOARDFARM_DEFAULT_REGISTRY", "").strip() or None
@@ -85,7 +94,8 @@ def main() -> None:
     """Run the control plane under uvicorn.
 
     :raises ValueError: when BOARDFARM_PROFILES is absent/invalid,
-        BOARDFARM_LAUNCHER names an unknown launcher, or the hosts seed is invalid.
+        BOARDFARM_LAUNCHER names an unknown launcher, the hosts seed is invalid,
+        or only one of BOARDFARM_CONTROL_TLS_CERT/_KEY is set.
     """
     launcher_name = os.environ.get("BOARDFARM_LAUNCHER", "docker").lower()
     if launcher_name not in _LAUNCHERS:
@@ -107,12 +117,17 @@ def main() -> None:
         if origin.strip()
     ]
 
+    ssl_certfile, ssl_keyfile = _tls_files()
+
     launcher = _multihost_launcher() if launcher_name == "docker" else ProcessLauncher()
     app = create_app(launcher=launcher, profiles=profiles, cors_origins=cors_origins)
     uvicorn.run(
         app,
         host="0.0.0.0",  # noqa: S104
         port=int(os.environ.get("BOARDFARM_CONTROL_PORT", "9000")),
+        # Both set: serve HTTPS (and WSS) on that port instead of plain HTTP.
+        ssl_certfile=ssl_certfile,
+        ssl_keyfile=ssl_keyfile,
         # Terminal keepalive: matches the agent, so a dead browser tab is
         # dropped (and its upstream relay closed) within ~60 s.
         ws_ping_interval=20.0,
