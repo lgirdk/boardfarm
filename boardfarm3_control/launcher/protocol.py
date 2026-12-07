@@ -24,6 +24,7 @@ class Launcher(Protocol):
         host: str | None = None,
         mode: str = "interact",
         created_by: str | None = None,
+        board_model: str | None = None,
     ) -> AgentInfo:
         """Start a new agent container and return its info.
 
@@ -43,6 +44,8 @@ class Launcher(Protocol):
         :type mode: str
         :param created_by: identity of the user who triggered this session
         :type created_by: str | None
+        :param board_model: the environment's board model
+        :type board_model: str | None
         :return: container info
         :rtype: AgentInfo
         """
