@@ -33,6 +33,7 @@ class FakeLauncher:
         host: str | None = None,  # noqa: ARG002
         mode: str = "interact",
         created_by: str | None = None,
+        board_model: str | None = None,
     ) -> AgentInfo:
         """Allocate an in-memory session (no Docker).
 
@@ -53,6 +54,8 @@ class FakeLauncher:
         :type mode: str
         :param created_by: identity of the user who triggered this session
         :type created_by: str | None
+        :param board_model: the environment's board model
+        :type board_model: str | None
         :return: fake agent info
         :rtype: AgentInfo
         """
@@ -72,6 +75,7 @@ class FakeLauncher:
             artifact_dir=_artifact_root(agent_env),
             mode=mode,
             created_by=created_by,
+            board_model=board_model,
         )
         self._sessions[session_id] = info
         return info

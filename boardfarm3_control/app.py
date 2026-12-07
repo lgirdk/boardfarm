@@ -503,6 +503,16 @@ def create_app(  # noqa: C901, PLR0915
             )
         return mismatch
 
+    def _env_board_model(payload: dict[str, Any]) -> str | None:
+        env = payload.get("env")
+        board = (
+            (env.get("environment_def") or {}).get("board")
+            if isinstance(env, dict)
+            else None
+        )
+        model = board.get("model") if isinstance(board, dict) else None
+        return model if isinstance(model, str) and model else None
+
     def _placement_gate(body: SessionCreate) -> str | None:
         if hosts is None:
             return None
@@ -534,6 +544,8 @@ def create_app(  # noqa: C901, PLR0915
             start_kwargs["mode"] = body.mode
         if body.created_by is not None:
             start_kwargs["created_by"] = body.created_by
+        if (board_model := _env_board_model(body.payload)) is not None:
+            start_kwargs["board_model"] = board_model
         try:
             info = await launcher.start(
                 session_id,
@@ -687,6 +699,7 @@ def create_app(  # noqa: C901, PLR0915
             mode=body.mode,
             run=reported.get("run"),
             created_by=info.created_by,
+            board_model=info.board_model,
         )
 
     @app.post("/sessions", status_code=int(HTTPStatus.ACCEPTED))
@@ -753,6 +766,7 @@ def create_app(  # noqa: C901, PLR0915
                 mode=info.mode,
                 run=info.run,
                 created_by=info.created_by,
+                board_model=info.board_model,
             )
         last_act: float | None
         liveness: dict[str, Any] | None
@@ -797,6 +811,7 @@ def create_app(  # noqa: C901, PLR0915
             mode=info.mode,
             run=run,
             created_by=info.created_by,
+            board_model=info.board_model,
         )
 
     @app.get("/healthz")

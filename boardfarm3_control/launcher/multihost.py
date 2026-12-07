@@ -135,6 +135,7 @@ class MultiHostLauncher:
         host: str | None = None,
         mode: str = "interact",
         created_by: str | None = None,
+        board_model: str | None = None,
     ) -> AgentInfo:
         """Start the agent on *host* and record where it runs.
 
@@ -154,6 +155,8 @@ class MultiHostLauncher:
         :type mode: str
         :param created_by: identity of the user who triggered this session
         :type created_by: str | None
+        :param board_model: the environment's board model
+        :type board_model: str | None
         :return: the agent's info
         :rtype: AgentInfo
         :raises NoHostForBoard: when no host was chosen
@@ -173,6 +176,7 @@ class MultiHostLauncher:
                 agent_env=agent_env,
                 mode=mode,
                 created_by=created_by,
+                board_model=board_model,
             )
         except StopPending as exc:
             # The launch failed and its container could not be removed: record
@@ -190,6 +194,7 @@ class MultiHostLauncher:
                 stop_pending=True,
                 mode=mode,
                 created_by=created_by,
+                board_model=board_model,
             )
             self.record(pending, retained=False)
             exc.info = pending

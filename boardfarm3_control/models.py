@@ -43,6 +43,7 @@ class AgentInfo(BaseModel):
         ),
     )
     created_by: str | None = None
+    board_model: str | None = None
 
 
 class SessionCreate(BaseModel):
@@ -136,6 +137,7 @@ class SessionResponse(BaseModel):
         ),
     )
     created_by: str | None = None
+    board_model: str | None = None
 
 
 class SessionListResponse(BaseModel):

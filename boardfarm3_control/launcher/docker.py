@@ -138,6 +138,7 @@ class DockerLauncher:
     _LABEL_CONTROL = "boardfarm.control_id"
     _LABEL_MODE = "boardfarm.mode"
     _LABEL_CREATED_BY = "boardfarm.created_by"
+    _LABEL_BOARD_MODEL = "boardfarm.board_model"
 
     def __init__(
         self,
@@ -178,6 +179,7 @@ class DockerLauncher:
         host: str | None = None,
         mode: str = "interact",
         created_by: str | None = None,
+        board_model: str | None = None,
     ) -> AgentInfo:
         """Start an agent container with a Docker-assigned host port.
 
@@ -197,6 +199,8 @@ class DockerLauncher:
         :type mode: str
         :param created_by: identity of the user who triggered this session
         :type created_by: str | None
+        :param board_model: the environment's board model
+        :type board_model: str | None
         :return: the agent's info
         :rtype: AgentInfo
         :raises RuntimeError: when Docker published no port for the agent
@@ -225,6 +229,11 @@ class DockerLauncher:
             self._LABEL_CONTROL: self._control_id,
             self._LABEL_MODE: mode,
             **({self._LABEL_CREATED_BY: created_by} if created_by is not None else {}),
+            **(
+                {self._LABEL_BOARD_MODEL: board_model}
+                if board_model is not None
+                else {}
+            ),
         }
         # Identity last: agent_env may add variables, never re-point the agent.
         environment = {
@@ -277,6 +286,7 @@ class DockerLauncher:
             image_id=image_id,
             mode=mode,
             created_by=created_by,
+            board_model=board_model,
         )
 
     async def stop(self, session_id: str, *, remove: bool = True) -> None:
@@ -498,6 +508,7 @@ class DockerLauncher:
             image_id=container.attrs.get("Image"),
             mode=labels.get(self._LABEL_MODE, "interact"),
             created_by=labels.get(self._LABEL_CREATED_BY),
+            board_model=labels.get(self._LABEL_BOARD_MODEL),
         )
 
     async def _remove_quietly(self, container: Any) -> bool:  # noqa: ANN401
