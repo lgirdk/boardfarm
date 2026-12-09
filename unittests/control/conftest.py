@@ -21,6 +21,17 @@ _BUSY = ("running", "paused", "restarting")
 _ANY_IP = "0.0.0.0"  # noqa: S104
 
 
+@pytest.fixture(autouse=True)
+def _bypass_proxy_for_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep loopback test servers off any proxy the environment configures.
+
+    CI containers often set HTTP(S)_PROXY, and websockets honours it, so the
+    relay would reach its 127.0.0.1 upstream through the proxy and get a 503.
+    """
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1,localhost,::1,testserver")
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Register the marker that keeps the installed plugins' routes."""
     config.addinivalue_line(

@@ -1,5 +1,7 @@
 """Lint and test boardfarm on multiple python environments."""
 
+import os
+
 import nox
 
 _PYTHON_VERSIONS = ["3.11"]
@@ -7,6 +9,9 @@ _PYTHON_VERSIONS = ["3.11"]
 # Fail nox session when run a program which
 # is not installed in its virtualenv
 nox.options.error_on_external_run = True
+
+
+_PYTEST_LOGGER = "--log-level=ERROR" if os.getenv("JENKINS_AGENT_HOME") else ""
 
 
 @nox.session(python=_PYTHON_VERSIONS)
@@ -41,7 +46,10 @@ def test(session: nox.Session) -> None:
     # ./control brings docker and respx: without them unittests/control
     # cannot even be collected.
     session.install("--upgrade", ".[test,api]", "./control[dev]")
-    session.run("pytest", "unittests")
+    if _PYTEST_LOGGER:
+        session.run("pytest", _PYTEST_LOGGER, "unittests")
+    else:
+        session.run("pytest", "unittests")
 
 
 @nox.session(python=_PYTHON_VERSIONS)
@@ -51,7 +59,10 @@ def integration(session: nox.Session) -> None:
     # noqa: DAR101
     """
     session.install("--upgrade", ".[test,api]", "./control")
-    session.run("pytest", "integrationtests", "-v")
+    if _PYTEST_LOGGER:
+        session.run("pytest", _PYTEST_LOGGER, "integrationtests", "-v")
+    else:
+        session.run("pytest", "integrationtests", "-v")
 
 
 @nox.session(python=_PYTHON_VERSIONS)
@@ -77,9 +88,18 @@ def integration_multihost(session: nox.Session) -> None:
     # noqa: DAR101
     """
     session.install("--upgrade", ".[test,api]", "./control")
-    session.run(
-        "pytest",
-        "integrationtests/multihost",
-        "-v",
-        env={"BOARDFARM_IT_DIND": "1"},
-    )
+    if _PYTEST_LOGGER:
+        session.run(
+            "pytest",
+            _PYTEST_LOGGER,
+            "integrationtests/multihost",
+            "-v",
+            env={"BOARDFARM_IT_DIND": "1"},
+        )
+    else:
+        session.run(
+            "pytest",
+            "integrationtests/multihost",
+            "-v",
+            env={"BOARDFARM_IT_DIND": "1"},
+        )

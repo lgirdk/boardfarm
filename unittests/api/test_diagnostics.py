@@ -33,7 +33,11 @@ def test_snapshot_flags_the_execution_worker() -> None:
     started.wait(timeout=5)
     try:
         snapshot = thread_snapshot()
-        workers = [t for t in snapshot["threads"] if t["worker"]]
+        # Other tests can leave an idle "bf_*" pool thread alive, so pick this
+        # test's own thread by ident instead of assuming it is the only worker.
+        workers = [
+            t for t in snapshot["threads"] if t["worker"] and t["ident"] == worker.ident
+        ]
         assert len(workers) == 1
         assert workers[0]["name"] == "bf_0"
         assert any("block" in frame for frame in workers[0]["stack"])
