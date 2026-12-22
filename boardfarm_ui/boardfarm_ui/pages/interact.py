@@ -158,6 +158,19 @@ class _InteractView:
 
     # --- sections ---------------------------------------------------------
 
+    def _section(self, key: str, title: str) -> ui.expansion:
+        """A collapsible section whose open/closed state lasts for the session."""
+        collapsed = self.state.settings.collapsed
+
+        def remember(event: Any) -> None:
+            (collapsed.discard if event.value else collapsed.add)(key)
+
+        return (
+            ui.expansion(title, value=key not in collapsed, on_value_change=remember)
+            .classes("w-full")
+            .props('header-class="text-h6 px-0"')
+        )
+
     def _release_error(self) -> None:
         d = self.deployment
         held = ", ".join(d.held_devices) or "unknown"
@@ -299,8 +312,7 @@ class _InteractView:
                 ui.code(error, language="text").classes("w-full")
 
     def _boot_log(self) -> None:
-        with ui.card().classes("w-full p-4 gap-2"):
-            ui.label("Boot log").classes("text-h6")
+        with ui.card().classes("w-full p-4 gap-2"), self._section("boot-log", "Boot log"):
             self.log = ui.log(max_lines=_LOG_LINES).classes(
                 "w-full h-64 console-panel font-mono text-xs rounded p-2"
             )
@@ -319,8 +331,8 @@ class _InteractView:
         d = self.deployment
         rows = [{"name": n, "type": t, "cls": c} for n, t, c in d.devices()]
         with ui.card().classes("w-full p-4 gap-3"):
-            ui.label("Devices").classes("text-h6")
-            ui.table(columns=_DEVICE_COLUMNS, rows=rows, row_key="name").classes("w-full")
+            with self._section("devices", "Devices"):
+                ui.table(columns=_DEVICE_COLUMNS, rows=rows, row_key="name").classes("w-full")
             self.shell = d.shell()
             self.shell_banner = ui.label(_SHELL_BANNER).classes("font-medium").style(
                 "color: rgb(var(--warning))"

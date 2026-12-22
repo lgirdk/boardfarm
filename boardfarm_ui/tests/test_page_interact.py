@@ -423,3 +423,31 @@ async def test_field_hints_show_only_on_focus(user, loaded_store, label, hint):
     (field,) = user.find(label).elements
     assert field.props.get("hint") == hint and field.props.get("hide-hint") is True
     assert "placeholder" not in field.props
+
+
+def _expansion(user, title):
+    (element,) = [e for e in user.find(ui.expansion).elements if e.props.get("label") == title]
+    return element
+
+
+async def test_boot_log_and_devices_are_collapsible_and_remembered(user, loaded_store):
+    st = get_state()
+    st.deployment = Deployment(lambda o: FakeRuntime())
+    await user.open("/interact")
+    user.find("Deploy").click()
+    await user.should_see("ready")
+    boot, devices = _expansion(user, "Boot log"), _expansion(user, "Devices")
+    assert boot.value is True and devices.value is True
+    assert any(isinstance(c, ui.log) for c in boot.descendants())
+    assert any(isinstance(c, ui.table) for c in devices.descendants())
+    boot.set_value(False)
+    devices.set_value(False)
+    assert st.settings.collapsed == {"boot-log", "devices"}
+    await user.open("/")
+    await user.open("/interact")
+    await user.should_see("ready")
+    assert _expansion(user, "Boot log").value is False
+    assert _expansion(user, "Devices").value is False
+    _expansion(user, "Devices").set_value(True)
+    assert st.settings.collapsed == {"boot-log"}
+    await st.deployment.release()

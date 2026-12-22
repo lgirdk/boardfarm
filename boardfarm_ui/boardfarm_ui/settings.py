@@ -21,3 +21,4 @@ class Settings:
     last_board: str = ""
     last_env: str = ""
     plugin_args: dict[str, str] = field(default_factory=dict)
+    collapsed: set[str] = field(default_factory=set)  # collapsed page sections, by key
