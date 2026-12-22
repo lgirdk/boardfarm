@@ -47,13 +47,6 @@ _BOARD_BODY = r"""
 """
 
 
-def _save(state: AppState) -> None:
-    try:
-        state.save()
-    except OSError as exc:
-        ui.notify(f"Could not save settings: {exc}", type="negative")
-
-
 def _board_rows(state: AppState) -> list[dict]:
     rows = []
     for board in state.store.boards():
@@ -96,25 +89,16 @@ def page() -> None:
         except ConfigFileError as exc:
             notify_error(exc)
             return
-        resolved = str(path.resolve())
-        target = state.settings.inventories if kind == "inventory" else state.settings.envs
-        if resolved not in target:
-            target.append(resolved)
-        _save(state)
+        state.sources.add_file(kind, path)
+        state.reload_sources()
         content.refresh()
 
     def remove(kind: str, path: Path) -> None:
         path = path.resolve()
-        if kind == "inventory":
-            store.remove_inventory(path)
-            paths = state.settings.inventories
-        else:
-            store.remove_env(path)
-            paths = state.settings.envs
-            if selected_env[0] == path:
-                selected_env[0] = None
-        paths[:] = [p for p in paths if Path(p).resolve() != path]
-        _save(state)
+        if kind == "env" and selected_env[0] == path:
+            selected_env[0] = None
+        state.sources.remove_file(kind, path)
+        state.reload_sources()
         content.refresh()
 
     async def browse(kind: str, field: ui.input) -> None:
@@ -123,7 +107,7 @@ def page() -> None:
             field.set_value(str(picked))
 
     def reload() -> None:
-        errors = store.reload()
+        errors = state.reload_sources()
         if errors:
             ui.notify(f"{len(errors)} file(s) failed to reload", type="warning")
         content.refresh()

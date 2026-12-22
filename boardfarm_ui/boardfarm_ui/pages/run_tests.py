@@ -110,10 +110,6 @@ class _RunView:
 
     def _dir_changed(self) -> None:
         self.state.settings.test_dir = self.test_dir.value or ""
-        try:
-            self.state.save()
-        except OSError as exc:
-            ui.notify(f"Could not save settings: {exc}", type="warning")
 
     async def _browse(self) -> None:
         start = Path(self.test_dir.value or Path.cwd())
@@ -222,10 +218,6 @@ class _RunView:
             ui.notify(str(exc), type="negative")
             return
         state.settings.last_board, state.settings.last_env = req.board, req.env_path
-        try:
-            state.save()
-        except OSError as exc:
-            ui.notify(f"Could not save settings: {exc}", type="warning")
         if not self.client.is_deleted:
             self._show(run_)
 

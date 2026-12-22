@@ -252,10 +252,6 @@ class _InteractView:
         )
         state.settings.last_board, state.settings.last_env = board, env
         try:
-            state.save()
-        except OSError as exc:
-            ui.notify(f"Could not save settings: {exc}", type="warning")
-        try:
             await self.deployment.deploy(req)
         except RedeployUnavailable:
             ui.notify("Restart boardfarm-ui to deploy again", type="negative")

@@ -1,41 +1,52 @@
 """Application state: startup from settings and orderly shutdown."""
 
 import asyncio
+import shutil
 
 import pytest
 
 from boardfarm_ui import cli
 from boardfarm_ui import state as state_module
-from boardfarm_ui.settings import Settings, load_settings, save_settings, settings_path
+from boardfarm_ui.config_ui import empty_config
 from boardfarm_ui.state import get_state, init_state
 
 
-def test_init_state_survives_broken_remembered_files(tmp_path, example_inv):
+def test_init_state_survives_broken_config_files(tmp_path, example_inv):
     bad = tmp_path / "bad.json"; bad.write_text("{")
     gone = tmp_path / "gone.json"
-    save_settings(Settings(inventories=[str(example_inv), str(bad)], envs=[str(gone)]))
-    st = init_state(results_dir=tmp_path / "res")
+    cfg = empty_config(tmp_path)
+    cfg.sources.inventories += [example_inv.resolve(), bad.resolve()]
+    cfg.sources.envs.append(gone.resolve())
+    st = init_state(cfg, results_dir=tmp_path / "res")
     assert get_state() is st
-    assert set(st.store.errors) == {bad.resolve(), gone.resolve()}
+    assert set(st.store.errors) == {bad.resolve()}
+    assert st.missing == {gone.resolve(): "not found"}
     assert st.store.selectable_boards() == ["prplos-docker-1"]
     assert st.results_dir == tmp_path / "res"
 
 
-def test_init_state_remembers_cli_files(tmp_path, example_inv, example_env):
-    st = init_state(inventories=[example_inv], envs=[example_env])
-    assert st.store.envs == [example_env.resolve()]
-    saved = load_settings(settings_path())
-    assert saved.inventories == [str(example_inv.resolve())]
-    assert saved.envs == [str(example_env.resolve())]
-
-
-def test_results_dir_defaults_to_setting_resolved_against_cwd(tmp_path, monkeypatch):
+def test_results_dir_defaults_to_launch_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert init_state().results_dir == tmp_path / "results"
+    assert init_state(empty_config()).results_dir == tmp_path / "results"
+
+
+def test_nothing_written_to_user_config_dir(tmp_path, example_inv):
+    init_state(empty_config(tmp_path), inventories=[example_inv])
+    assert not (tmp_path / "home" / ".config" / "boardfarm_ui").exists()
+
+
+def test_reload_sources_picks_up_new_folder_files(tmp_path, example_inv):
+    lab = tmp_path / "lab"; lab.mkdir()
+    cfg = empty_config(tmp_path); cfg.sources.inventories.append(lab)
+    state = init_state(cfg)
+    assert state.store.inventories == []
+    shutil.copy(example_inv, lab / "inv.json"); (lab / "junk.json").write_text("{}")
+    state.reload_sources()
+    assert state.store.inventories == [lab / "inv.json"] and lab / "junk.json" in state.skipped
 
 
 async def test_shutdown_stops_run_before_releasing_deployment(tmp_path, caplog):
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
     calls = []
 
     class FakeExecutor:
@@ -56,7 +67,7 @@ async def test_shutdown_stops_run_before_releasing_deployment(tmp_path, caplog):
 
 
 async def test_shutdown_releases_even_if_stop_fails(tmp_path):
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
     calls = []
 
     class FailingExecutor:
@@ -97,7 +108,7 @@ class _RecordingDeployment:
 
 @pytest.mark.parametrize(("native", "grace", "timeout"), [(False, 10.0, 120.0), (True, 5.0, 20.0)])
 async def test_shutdown_budgets_per_mode(tmp_path, native, grace, timeout):
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
     st.native = native
     st.executor, st.deployment = _RecordingExecutor(), _RecordingDeployment()
     await st.shutdown()
@@ -111,7 +122,7 @@ def test_native_budget_fits_nicegui_exit_wait():
 
 async def test_native_shutdown_bounds_a_hanging_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(state_module, "NATIVE_STOP_BUDGET", 0.05)
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
     st.native = True
     st.executor, st.deployment = _RecordingExecutor(hang=True), _RecordingDeployment()
     await asyncio.wait_for(st.shutdown(), 2)
@@ -125,7 +136,7 @@ def test_create_records_native_mode(tmp_path, monkeypatch):
 
 
 async def test_browser_shutdown_timeout_does_not_name_native_budget(tmp_path, caplog):
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
 
     class TimingOutExecutor:
         active = object()
@@ -143,7 +154,7 @@ async def test_blocked_reasons(tmp_path):
     from boardfarm_ui.deployment import Deployment, DeployState  # noqa: PLC0415
     from tests.fakes import FakeRuntime, fake_deploy_request  # noqa: PLC0415
 
-    st = init_state(results_dir=tmp_path / "res")
+    st = init_state(empty_config(tmp_path), results_dir=tmp_path / "res")
     st.deployment = Deployment(lambda o: FakeRuntime())
     assert st.run_blocked_reason() is None and st.deploy_blocked_reason() is None
     st.executor._starting = True

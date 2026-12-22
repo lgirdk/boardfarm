@@ -9,8 +9,10 @@ from boardfarm3.lib import device_manager as device_manager_module
 
 
 @pytest.fixture(autouse=True)
-def _isolated_config_dir(monkeypatch, tmp_path):
-    monkeypatch.setenv("BOARDFARM_UI_CONFIG_DIR", str(tmp_path / "cfg"))
+def _isolated_home(monkeypatch, tmp_path):
+    """Point HOME and XDG_CONFIG_HOME at the test's tmp dir."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "home" / ".config"))
 
 
 @pytest.fixture(autouse=True)

@@ -5,14 +5,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from boardfarm_ui.config_ui import UiConfig
 from boardfarm_ui.deployment import Deployment, DeployState
 from boardfarm_ui.inventory import InventoryStore
 from boardfarm_ui.run_executor import TestRunExecutor
 from boardfarm_ui.runners import TestRunner, default_runners
-from boardfarm_ui.settings import Settings, load_settings, save_settings, settings_path
+from boardfarm_ui.settings import Settings
+from boardfarm_ui.sources import Sources, expand
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,17 +34,25 @@ class AppState:  # pylint: disable=too-many-instance-attributes
     """Everything the UI keeps between page loads."""
 
     settings: Settings
-    settings_file: Path
     results_dir: Path
     store: InventoryStore
     deployment: Deployment
     executor: TestRunExecutor
     runners: dict[str, TestRunner]
     native: bool = False
+    config_path: Path | None = None
+    sources: Sources = field(default_factory=Sources)
+    skipped: dict[Path, str] = field(default_factory=dict)
+    missing: dict[Path, str] = field(default_factory=dict)
 
-    def save(self) -> None:
-        """Write the settings to disk."""
-        save_settings(self.settings, self.settings_file)
+    def reload_sources(self) -> dict[Path, str]:
+        """Re-expand the sources and reload the store from what they give.
+
+        :return: the store's load errors
+        """
+        expanded = expand(self.sources)
+        self.skipped, self.missing = expanded.skipped, expanded.missing
+        return self.store.replace(expanded.inventories, expanded.envs)
 
     # Interact and Run Tests are mutually exclusive; both pages ask here.
 
@@ -103,48 +113,54 @@ class AppState:  # pylint: disable=too-many-instance-attributes
 
 
 def init_state(
+    config: UiConfig,
     *,
     results_dir: Path | None = None,
     inventories: Iterable[Path] = (),
     envs: Iterable[Path] = (),
 ) -> AppState:
-    """Build the application state from the settings file and CLI files.
+    """Build the session state from a config (nothing is read from disk settings).
 
-    Remembered files that fail to load stay listed with their error in
-    ``store.errors``; files given here are added and remembered.
+    Files that fail to load stay listed with their error in ``store.errors``.
 
-    :param results_dir: overrides ``settings.results_dir`` (not remembered)
-    :param inventories: inventory files to add
-    :param envs: environment files to add
+    :param config: the loaded (or empty) config
+    :param results_dir: overrides the config's results directory
+    :param inventories: inventory files added for this session
+    :param envs: environment files added for this session
     :return: the new state, also returned by :func:`get_state`
     """
     global _STATE  # pylint: disable=global-statement
-    settings_file = settings_path()
-    settings = load_settings(settings_file)
-    store = InventoryStore()
-    store.restore(
-        [*map(Path, settings.inventories), *inventories],
-        [*map(Path, settings.envs), *envs],
+    sources = replace(
+        config.sources,
+        inventories=list(config.sources.inventories),
+        envs=list(config.sources.envs),
+        exclude=set(config.sources.exclude),
     )
-    remembered = ([str(p) for p in store.inventories], [str(p) for p in store.envs])
+    for path in inventories:
+        sources.add_file("inventory", path)
+    for path in envs:
+        sources.add_file("env", path)
+    results = (results_dir or config.results_dir).resolve()
+    settings = Settings(
+        theme=config.theme,
+        results_dir=str(results),
+        test_dir=config.test_dir,
+        last_board=config.default_board,
+        last_env=config.default_env,
+        plugin_args=dict(config.plugin_args),
+    )
     runners = default_runners()
-    results = (results_dir or Path(settings.results_dir)).resolve()
     _STATE = AppState(
         settings=settings,
-        settings_file=settings_file,
         results_dir=results,
-        store=store,
+        store=InventoryStore(),
         deployment=Deployment(),
         executor=TestRunExecutor(results, runners),
         runners=runners,
+        config_path=config.path,
+        sources=sources,
     )
-    if remembered != (settings.inventories, settings.envs):
-        settings.inventories, settings.envs = remembered
-        try:
-            _STATE.save()
-        except OSError as exc:
-            _LOGGER.warning("could not save %s: %s", settings_file, exc)
-    for path, reason in store.errors.items():
+    for path, reason in _STATE.reload_sources().items():
         _LOGGER.warning("could not load %s: %s", path, reason)
     return _STATE
 

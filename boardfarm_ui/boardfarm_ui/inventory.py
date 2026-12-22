@@ -118,6 +118,18 @@ class InventoryStore:
                     paths.append(path)
         return self.reload()
 
+    def replace(self, inventories: Iterable[Path], envs: Iterable[Path]) -> dict[Path, str]:
+        """Track exactly these files (in order), then reload them.
+
+        Files no longer listed are dropped with their data and errors.
+        """
+        self._inv_paths = list(dict.fromkeys(Path(p).resolve() for p in inventories))
+        self._env_paths = list(dict.fromkeys(Path(p).resolve() for p in envs))
+        for paths, data in ((self._inv_paths, self._inv_data), (self._env_paths, self._env_data)):
+            for stale in set(data) - set(paths):
+                del data[stale]
+        return self.reload()
+
     def reload(self) -> dict[Path, str]:
         self._errors = {}
         for paths, store, loader in (

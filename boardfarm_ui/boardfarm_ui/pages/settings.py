@@ -1,4 +1,4 @@
-"""Settings page: theme, directories and remembered files."""
+"""Settings page: theme and directories for this session."""
 
 from __future__ import annotations
 
@@ -7,14 +7,7 @@ from nicegui import ui
 from boardfarm_ui import pages
 from boardfarm_ui.app import apply_theme, frame
 from boardfarm_ui.settings import THEMES
-from boardfarm_ui.state import AppState, get_state
-
-
-def _save(state: AppState) -> None:
-    try:
-        state.save()
-    except OSError as exc:
-        ui.notify(f"Could not save settings: {exc}", type="negative")
+from boardfarm_ui.state import get_state
 
 
 def page() -> None:
@@ -24,21 +17,13 @@ def page() -> None:
 
     def set_theme(theme: str) -> None:
         settings.theme = theme
-        _save(state)
         apply_theme(theme)
 
     def set_results_dir(value: str) -> None:
         settings.results_dir = value
-        _save(state)
 
     def set_test_dir(value: str) -> None:
         settings.test_dir = value
-        _save(state)
-
-    def forget_files() -> None:
-        settings.inventories, settings.envs = [], []
-        _save(state)
-        ui.notify("Remembered files forgotten; they stay loaded until restart")
 
     with frame(pages.SETTINGS):
         ui.label("Settings").classes("text-h4")
@@ -62,4 +47,3 @@ def page() -> None:
                 value=settings.test_dir,
                 on_change=lambda e: set_test_dir(e.value),
             ).classes("w-full")
-            ui.button("Forget remembered files", on_click=forget_files).props("outline")
