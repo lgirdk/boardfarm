@@ -12,6 +12,7 @@ dependencies = [
     "boardfarm3[api]",
     "pytest_boardfarm3",
     "nicegui>=4.1,<5",
+    "PyYAML",
 ]
 
 [project.optional-dependencies]
