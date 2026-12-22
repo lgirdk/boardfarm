@@ -48,6 +48,16 @@ def _is_board(key: str, value: Any) -> bool:
     )
 
 
+def is_inventory_data(data: dict[str, Any]) -> bool:
+    """Tell whether a JSON object holds at least one board."""
+    return any(_is_board(key, value) for key, value in data.items())
+
+
+def is_env_data(data: dict[str, Any]) -> bool:
+    """Tell whether a JSON object is an environment file."""
+    return isinstance(data.get("environment_def"), dict)
+
+
 class InventoryStore:
     def __init__(self) -> None:
         self._inv_paths: list[Path] = []
@@ -66,7 +76,7 @@ class InventoryStore:
 
     def _load_env(self, path: Path) -> dict[str, Any]:
         data = _load_json_object(path)
-        if not isinstance(data.get("environment_def"), dict):
+        if not is_env_data(data):
             raise ConfigFileError(path, 'missing "environment_def" object')
         return data
 
