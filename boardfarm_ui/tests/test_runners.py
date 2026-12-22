@@ -67,3 +67,12 @@ def test_collect_ignores_pytest_addopts(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTEST_PLUGINS", "no_such_plugin_module")
     (tmp_path / "test_a.py").write_text("def test_one(): pass\n")
     assert [i.nodeid for i in PytestRunner().collect(tmp_path)] == ["test_a.py::test_one"]
+
+
+def test_build_skip_contingency_checks(tmp_path):
+    base = dict(board="b1", inventory_file=tmp_path / "i.json", env_file=tmp_path / "e.json",
+                test_dir=tmp_path, selected=[])
+    argv, _ = PytestRunner().build(RunSpec(**base, skip_contingency_checks=True), tmp_path / "r")
+    assert "--skip-contingency-checks" in argv
+    argv, _ = PytestRunner().build(RunSpec(**base), tmp_path / "r")
+    assert "--skip-contingency-checks" not in argv

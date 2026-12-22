@@ -154,3 +154,12 @@ async def test_busy_while_starting_and_running(tmp_path):
     assert seen == [True] and ex.busy and ex.active_run_id == run.run_dir.name
     await ex.stop(grace=1)
     assert not ex.busy and ex.active_run_id is None
+
+
+async def test_record_keeps_skip_contingency_checks(tmp_path):
+    ex = TestRunExecutor(tmp_path / "res", {"fake": FakeRunner("pass")})
+    request = req(tmp_path, runner="fake")
+    request.skip_contingency_checks = True
+    run = await ex.start(request)
+    await ex.wait()
+    assert read_record(run.run_dir).skip_contingency_checks is True

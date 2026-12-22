@@ -51,6 +51,7 @@ class LaunchRequest:
     test_names: str = ""
     extra_args: list[str] = field(default_factory=list)
     skip_boot: bool = False
+    skip_contingency_checks: bool = False
 
 
 @dataclass
@@ -135,7 +136,8 @@ class TestRunExecutor:
             env_path=req.env_path, inventory_paths=list(req.inventory_paths),
             test_dir=str(req.test_dir), selected=list(req.selected),
             test_names=req.test_names, extra_args=list(req.extra_args),
-            skip_boot=req.skip_boot, started_at=time.time(),
+            skip_boot=req.skip_boot, skip_contingency_checks=req.skip_contingency_checks,
+            started_at=time.time(),
         )
         try:
             inv_file, env_file = run_dir / "inventory.json", run_dir / "env.json"
@@ -147,6 +149,7 @@ class TestRunExecutor:
                 test_dir=req.test_dir, selected=list(req.selected),
                 test_names=req.test_names, extra_args=list(req.extra_args),
                 skip_boot=req.skip_boot,
+                skip_contingency_checks=req.skip_contingency_checks,
             )
             argv, env = runner.build(spec, run_dir)
             proc = await asyncio.create_subprocess_exec(

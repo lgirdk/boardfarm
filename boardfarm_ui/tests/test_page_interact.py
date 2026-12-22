@@ -406,3 +406,9 @@ async def test_plugin_args_prefilled_and_captured(user, loaded_store):
     await user.should_see("ready")
     assert st.settings.plugin_args == {"a": "1"}
     await st.deployment.release()
+
+
+async def test_interact_has_no_contingency_switch(user, loaded_store):
+    await user.open("/interact")
+    await user.should_see("Skip boot")
+    await user.should_not_see("Skip contingency checks")

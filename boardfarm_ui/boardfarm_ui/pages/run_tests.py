@@ -185,7 +185,9 @@ class _RunView:
             with ui.row().classes("w-full gap-4"):
                 self.board = ui.select(boards, value=board, label="Board").classes("min-w-64")
                 self.env = ui.select(envs, value=env, label="Environment").classes("min-w-64")
-            self.skip_boot = ui.switch("Skip boot")
+            with ui.row().classes("gap-4"):
+                self.skip_boot = ui.switch("Skip boot")
+                self.skip_checks = ui.switch("Skip contingency checks")
             self.extra = ui.input("Extra pytest args").classes("w-full")
             self.names = ui.input("Boardfarm test names").classes("w-full")
 
@@ -258,6 +260,7 @@ class _RunView:
             test_names=(self.names.value or "").strip(),
             extra_args=extra,
             skip_boot=bool(self.skip_boot.value),
+            skip_contingency_checks=bool(self.skip_checks.value),
         )
 
     async def _release(self, deployment: Deployment) -> bool:

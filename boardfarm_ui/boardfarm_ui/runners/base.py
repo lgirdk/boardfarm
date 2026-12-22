@@ -33,6 +33,7 @@ class RunSpec:
     test_names: str = ""
     extra_args: list[str] = field(default_factory=list)
     skip_boot: bool = False
+    skip_contingency_checks: bool = False
 
 
 class CollectError(Exception):

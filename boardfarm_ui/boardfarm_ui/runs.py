@@ -32,6 +32,7 @@ class RunRecord:
     test_names: str = ""
     extra_args: list[str] = field(default_factory=list)
     skip_boot: bool = False
+    skip_contingency_checks: bool = False
     started_at: float = 0.0
     finished_at: float | None = None
     exit_code: int | None = None

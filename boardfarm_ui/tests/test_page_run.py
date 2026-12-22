@@ -163,9 +163,11 @@ async def test_launch_passes_options_and_selection(user, loaded_store, tmp_path)
     user.find("Extra pytest args").type("-k 'a b' -x")
     user.find("Boardfarm test names").type(" t1 ")
     user.find("Skip boot").click()
+    user.find("Skip contingency checks").click()
     user.find("Launch").click()
     await user.should_see("passed", retries=_RETRIES)
     (req,) = st.executor.requests
+    assert req.skip_contingency_checks is True
     assert req.selected == ["test_fake.py::test_beta"]
     assert req.extra_args == ["-k", "a b", "-x"]
     assert req.test_names == "t1"

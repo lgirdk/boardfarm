@@ -192,7 +192,6 @@ class _InteractView:
                 )
             with ui.row().classes("gap-6"):
                 skip_boot = ui.switch("Skip boot")
-                skip_checks = ui.switch("Skip contingency checks")
                 legacy = ui.switch("Legacy")
             ignore = ui.input("Ignore devices", placeholder="comma separated").classes(
                 "w-full"
@@ -209,7 +208,6 @@ class _InteractView:
                     env_select.value,
                     {
                         "skip_boot": skip_boot.value,
-                        "skip_contingency_checks": skip_checks.value,
                         "legacy": legacy.value,
                         "ignore_devices": ",".join(
                             p.strip() for p in (ignore.value or "").split(",") if p.strip()

@@ -85,6 +85,8 @@ class PytestRunner:
         ]
         if spec.skip_boot:
             argv.append("--skip-boot")
+        if spec.skip_contingency_checks:
+            argv.append("--skip-contingency-checks")
         argv.extend(spec.extra_args)
         if spec.test_names:
             argv.append(f"--test-names={spec.test_names}")
