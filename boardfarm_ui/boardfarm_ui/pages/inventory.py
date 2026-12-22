@@ -12,6 +12,7 @@ from boardfarm_ui.app import frame
 from boardfarm_ui.inventory import ConfigFileError
 from boardfarm_ui.state import AppState, get_state
 from boardfarm_ui.widgets.file_picker import LocalFilePicker
+from boardfarm_ui.widgets.section import collapsible
 
 _BOARD_COLUMNS = [
     {"name": n, "label": n.capitalize() if n != "source" else "Source file",
@@ -158,12 +159,13 @@ def page() -> None:
             ui.label("Inventories").classes("text-h5")
             controls("inventory", "Path to inventory.json", "Add inventory")
             file_list("inventory", store.inventories)
-            table = ui.table(
-                columns=[{"name": "expand", "label": "", "field": "expand"}, *_BOARD_COLUMNS],
-                rows=_board_rows(state),
-                row_key="key",
-            ).classes("w-full")
-            table.add_slot("body", _BOARD_BODY)
+            with collapsible(state.settings, "boards", "Boards"):
+                table = ui.table(
+                    columns=[{"name": "expand", "label": "", "field": "expand"}, *_BOARD_COLUMNS],
+                    rows=_board_rows(state),
+                    row_key="key",
+                ).classes("w-full")
+                table.add_slot("body", _BOARD_BODY)
         with ui.card().classes("w-full p-5 gap-3"):
             ui.label("Environments").classes("text-h5")
             controls("env", "Path to env.json", "Add environment")

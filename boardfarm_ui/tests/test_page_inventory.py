@@ -132,3 +132,20 @@ async def test_add_does_not_touch_disk_settings(user, example_inv, tmp_path):
     await user.should_see("prplos-docker-1")
     assert example_inv.resolve() in get_state().sources.inventories
     assert not (tmp_path / "home" / ".config" / "boardfarm_ui").exists()
+
+
+async def test_boards_table_is_collapsible_and_remembered(user, example_inv, example_env):
+    st = get_state()
+    st.sources.add_file("inventory", example_inv)
+    st.reload_sources()
+    await user.open("/inventory")
+    (boards,) = [e for e in user.find(ui.expansion).elements if e.props.get("label") == "Boards"]
+    assert boards.value is True
+    assert any(isinstance(c, ui.table) for c in boards.descendants())
+    boards.set_value(False)
+    assert "boards" in st.settings.collapsed
+    user.find("Path to env.json").type(str(example_env))
+    user.find("Add environment").click()  # rebuilds the page content
+    await user.should_see(example_env.name)
+    (boards,) = [e for e in user.find(ui.expansion).elements if e.props.get("label") == "Boards"]
+    assert boards.value is False
