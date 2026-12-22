@@ -73,3 +73,21 @@ def test_session_add_and_remove(tmp_path):
     s.add_file("inventory", other)
     s.remove_file("inventory", other)
     assert other not in s.inventories and other not in s.exclude
+
+
+def test_exclude_and_remove_work_for_symlinked_folder_files(tmp_path):
+    ext = tmp_path / "ext"
+    ext.mkdir()
+    real = ext / "real.json"
+    real.write_text(json.dumps(INV))
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "link.json").symlink_to(real)
+    (lab / "alias.json").symlink_to(real)
+    assert expand(Sources(inventories=[lab])).inventories == [real]
+    # exclude entries are resolved by the config loader, so one entry covers every alias
+    excluded = Sources(inventories=[lab], exclude={(lab / "link.json").resolve()})
+    assert expand(excluded).inventories == []
+    s = Sources(inventories=[lab])
+    s.remove_file("inventory", real)
+    assert expand(s).inventories == []

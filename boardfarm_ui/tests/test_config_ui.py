@@ -113,3 +113,35 @@ def test_save_then_load_round_trip(tmp_path):
 def test_empty_config_defaults(tmp_path):
     c = empty_config(tmp_path)
     assert c.path is None and c.results_dir == tmp_path / "results" and c.sources == Sources()
+
+
+def test_plugin_args_must_be_strings(tmp_path):
+    with pytest.raises(ConfigError, match="plugin-args: value of 'pin' must be a string"):
+        load_config(write(tmp_path / "c.yaml", "plugin-args: {pin: 0123}\n"))
+
+
+def test_save_resolves_relative_dirs_against_cwd(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    target = tmp_path / "cfg" / "lab.yaml"
+    target.parent.mkdir()
+    save_config(
+        target, sources=Sources(), theme="classic", results_dir="myres",
+        test_dir="tests/suite", default_board="", default_env="", plugin_args={},
+    )
+    c = load_config(target)
+    assert c.results_dir == root / "myres" and c.test_dir == str(root / "tests" / "suite")
+
+
+def test_non_utf8_config_raises_config_error(tmp_path):
+    bad = tmp_path / "c.yaml"
+    bad.write_bytes(b"theme: \xff\xfe\n")
+    with pytest.raises(ConfigError):
+        load_config(bad)
+
+
+@pytest.mark.parametrize("text", ["inventory-config: ''\n", "default-env: ''\n", "exclude: ['']\n"])
+def test_empty_path_is_rejected(tmp_path, text):
+    with pytest.raises(ConfigError, match="empty"):
+        load_config(write(tmp_path / "c.yaml", text))

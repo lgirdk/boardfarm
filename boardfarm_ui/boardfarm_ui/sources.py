@@ -42,8 +42,17 @@ class Sources:
         entries = self._entries(kind)
         if path in entries:
             entries.remove(path)
-        if path.parent in self.inventories or path.parent in self.envs:
+        if self._in_listed_folder(path):
             self.exclude.add(path)
+
+    def _in_listed_folder(self, path: Path) -> bool:
+        """Tell whether a listed folder brings in *path* (also through a symlink)."""
+        for entry in (*self.inventories, *self.envs):
+            if entry.is_dir() and any(
+                child.resolve() == path for child in entry.glob("*.json")
+            ):
+                return True
+        return False
 
 
 @dataclass
@@ -86,7 +95,7 @@ def _expand_kind(
         elif entry.is_dir():
             candidates = []
             for child in sorted(entry.glob("*.json")):
-                if not child.is_file() or child in exclude:
+                if not child.is_file() or child in exclude or child.resolve() in exclude:
                     continue
                 kinds, reason = _classify(child)
                 if kind in kinds:
@@ -96,7 +105,10 @@ def _expand_kind(
         else:
             missing[entry] = "not found"
             continue
-        files.extend(c for c in candidates if c not in files)
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if resolved not in files:
+                files.append(resolved)
     return files
 
 

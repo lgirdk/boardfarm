@@ -49,7 +49,9 @@ def empty_config(cwd: Path | None = None) -> UiConfig:
     )
 
 
-def _resolve(base: Path, value: str) -> Path:
+def _resolve(base: Path, value: str, key: str = "") -> Path:
+    if not value.strip():
+        raise ConfigError(f"{key}: empty path")
     path = Path(value).expanduser()
     return (path if path.is_absolute() else base / path).resolve()
 
@@ -58,7 +60,7 @@ def _path_list(key: str, value: Any, base: Path) -> list[Path]:
     items = [value] if isinstance(value, str) else value
     if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
         raise ConfigError(f"{key}: expected a path or a list of paths")
-    return [_resolve(base, item) for item in items]
+    return [_resolve(base, item, key) for item in items]
 
 
 def _plugin_args(value: Any) -> dict[str, str]:
@@ -66,9 +68,11 @@ def _plugin_args(value: Any) -> dict[str, str]:
         raise ConfigError("plugin-args: expected a mapping of name: value")
     args = {}
     for key, item in value.items():
-        if isinstance(item, (dict, list)) or item is None:
-            raise ConfigError(f"plugin-args: value of {key!r} must be a single value")
-        args[str(key)] = str(item)
+        if not isinstance(key, str):
+            raise ConfigError(f"plugin-args: name {key!r} must be a string (quote it)")
+        if not isinstance(item, str):
+            raise ConfigError(f"plugin-args: value of {key!r} must be a string (quote it)")
+        args[key] = item
     return args
 
 
@@ -82,6 +86,8 @@ def load_config(path: Path) -> UiConfig:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as exc:
         raise ConfigError(f"cannot read: {exc.strerror or exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"not UTF-8 text: {exc.reason}") from exc
     except yaml.YAMLError as exc:
         raise ConfigError(f"invalid YAML: {' '.join(str(exc).split())}") from exc
     if data is None:
@@ -104,11 +110,11 @@ def load_config(path: Path) -> UiConfig:
         if key in data and not isinstance(data[key], str):
             raise ConfigError(f"{key}: expected a path")
     if "results-dir" in data:
-        config.results_dir = _resolve(base, data["results-dir"])
+        config.results_dir = _resolve(base, data["results-dir"], "results-dir")
     if "test-dir" in data:
-        config.test_dir = str(_resolve(base, data["test-dir"]))
+        config.test_dir = str(_resolve(base, data["test-dir"], "test-dir"))
     if "default-env" in data:
-        config.default_env = str(_resolve(base, data["default-env"]))
+        config.default_env = str(_resolve(base, data["default-env"], "default-env"))
     if "default-board" in data:
         if not isinstance(data["default-board"], str):
             raise ConfigError("default-board: expected a board name")
@@ -123,7 +129,7 @@ def load_config(path: Path) -> UiConfig:
 
 
 def _portable(path: Path | str, base: Path) -> str:
-    path = Path(path)
+    path = Path(path).expanduser().resolve()
     try:
         return path.relative_to(base).as_posix()
     except ValueError:
