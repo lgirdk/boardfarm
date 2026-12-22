@@ -193,14 +193,15 @@ class _InteractView:
             with ui.row().classes("gap-6"):
                 skip_boot = ui.switch("Skip boot")
                 legacy = ui.switch("Legacy")
-            ignore = ui.input("Ignore devices", placeholder="comma separated").classes(
-                "w-full"
-            )
+            # Hints show under the field only while it has focus.
+            ignore = ui.input("Ignore devices").classes("w-full")
+            ignore.props["hint"], ignore.props["hide-hint"] = "comma separated", True
             plugin_args = ui.textarea(
                 "Plugin args",
-                placeholder="one key=value per line",
                 value="\n".join(f"{k}={v}" for k, v in settings.plugin_args.items()),
             ).classes("w-full")
+            plugin_args.props["hint"] = "one key=value per line"
+            plugin_args.props["hide-hint"] = True
 
             async def deploy() -> None:
                 await self._deploy(

@@ -412,3 +412,14 @@ async def test_interact_has_no_contingency_switch(user, loaded_store):
     await user.open("/interact")
     await user.should_see("Skip boot")
     await user.should_not_see("Skip contingency checks")
+
+
+@pytest.mark.parametrize(
+    ("label", "hint"),
+    [("Ignore devices", "comma separated"), ("Plugin args", "one key=value per line")],
+)
+async def test_field_hints_show_only_on_focus(user, loaded_store, label, hint):
+    await user.open("/interact")
+    (field,) = user.find(label).elements
+    assert field.props.get("hint") == hint and field.props.get("hide-hint") is True
+    assert "placeholder" not in field.props
