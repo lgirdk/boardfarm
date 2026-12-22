@@ -8,6 +8,7 @@ from boardfarm_ui import pages
 from boardfarm_ui.app import apply_theme, frame
 from boardfarm_ui.settings import THEMES
 from boardfarm_ui.state import get_state
+from boardfarm_ui.widgets.save_config_dialog import save_config_dialog
 
 
 def page() -> None:
@@ -51,3 +52,6 @@ def page() -> None:
                 value=settings.test_dir,
                 on_change=lambda e: set_test_dir(e.value),
             ).classes("w-full")
+            ui.button(
+                "Save as config file…", on_click=lambda: save_config_dialog(state)
+            ).props("outline")
