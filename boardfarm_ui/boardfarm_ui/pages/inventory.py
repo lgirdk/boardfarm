@@ -171,6 +171,13 @@ def page() -> None:
             env = selected_env[0]
             if env is not None and env in store.envs and env not in store.errors:
                 ui.code(json.dumps(store.env_data(env), indent=2), language="json")
+        if state.skipped or state.missing:
+            with ui.card().classes("w-full p-5 gap-2"):
+                ui.label("Skipped and missing").classes("text-h5")
+                for path, reason in sorted(state.skipped.items()):
+                    ui.label(f"{path} — skipped ({reason})").classes("muted")
+                for path in sorted(state.missing):
+                    ui.label(f"{path} — not found").style("color: var(--danger)")
 
     with frame(pages.INVENTORY):
         ui.label("Inventory & Environments").classes("text-h4")

@@ -28,6 +28,10 @@ def page() -> None:
     with frame(pages.SETTINGS):
         ui.label("Settings").classes("text-h4")
         with ui.card().classes("w-full max-w-2xl p-6 gap-4"):
+            if state.config_path is not None:
+                ui.label(f"Config: {state.config_path.name}").tooltip(str(state.config_path))
+            else:
+                ui.label("No config file — empty configuration").classes("muted")
             ui.select(
                 list(THEMES),
                 label="Theme",

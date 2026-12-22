@@ -24,3 +24,15 @@ async def test_nav_reaches_every_page(user):
                         ("/run", "Collect"), ("/results", "Runs"), ("/settings", "Theme")]:
         await user.open(route)
         await user.should_see(text)
+
+
+async def test_settings_shows_no_config_and_no_forget_button(user):
+    await user.open("/settings")
+    await user.should_see("No config file — empty configuration")
+    await user.should_not_see("Forget remembered files")
+
+
+async def test_home_shows_config_name(user, tmp_path):
+    get_state().config_path = tmp_path / "lab-ams.yaml"
+    await user.open("/")
+    await user.should_see("Config: lab-ams.yaml")

@@ -198,7 +198,9 @@ class _InteractView:
                 "w-full"
             )
             plugin_args = ui.textarea(
-                "Plugin args", placeholder="one key=value per line"
+                "Plugin args",
+                placeholder="one key=value per line",
+                value="\n".join(f"{k}={v}" for k, v in settings.plugin_args.items()),
             ).classes("w-full")
 
             async def deploy() -> None:
@@ -255,8 +257,11 @@ class _InteractView:
             await self.deployment.deploy(req)
         except RedeployUnavailable:
             ui.notify("Restart boardfarm-ui to deploy again", type="negative")
+            return
         except DeploymentBusy as exc:
             ui.notify(str(exc), type="warning")
+            return
+        state.settings.plugin_args = plugin_args
 
     def _status_bar(self) -> None:
         d = self.deployment

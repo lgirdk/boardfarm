@@ -1,5 +1,7 @@
 """Inventory & Environments page."""
 
+import shutil
+
 from nicegui import ui
 
 from boardfarm_ui.state import get_state
@@ -79,6 +81,7 @@ async def test_reload_after_delete_shows_error(user, example_inv):
     user.find("Reload from disk").click()
     await user.should_not_see("Boards: prplos-docker-1")
     assert get_state().missing == {example_inv.resolve(): "not found"}
+    await user.should_see(f"{example_inv.resolve()} — not found")
 
 
 async def test_browse_picks_file(user, tmp_path, monkeypatch):
@@ -93,3 +96,39 @@ async def test_browse_picks_file(user, tmp_path, monkeypatch):
     await user.should_see("inv.json")
     user.find("inv.json").trigger("dblclick")
     await user.should_see(str(sub / "inv.json"))
+
+
+async def test_removing_folder_file_excludes_it(user, tmp_path, example_inv):
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    f = lab / "inv.json"
+    shutil.copy(example_inv, f)
+    st = get_state()
+    st.sources.inventories.append(lab)
+    st.reload_sources()
+    await user.open("/inventory")
+    await user.should_see("prplos-docker-1")
+    user.find(kind=ui.button, content="close").click()
+    await user.should_not_see("prplos-docker-1")
+    assert f in st.sources.exclude
+
+
+async def test_skipped_and_missing_listed(user, tmp_path):
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / "junk.json").write_text("{}")
+    st = get_state()
+    st.sources.envs += [lab, tmp_path / "gone"]
+    st.reload_sources()
+    await user.open("/inventory")
+    await user.should_see("junk.json — skipped (not an env file)")
+    await user.should_see("gone — not found")
+
+
+async def test_add_does_not_touch_disk_settings(user, example_inv, tmp_path):
+    await user.open("/inventory")
+    user.find("Path to inventory.json").type(str(example_inv))
+    user.find("Add inventory").click()
+    await user.should_see("prplos-docker-1")
+    assert example_inv.resolve() in get_state().sources.inventories
+    assert not (tmp_path / "home" / ".config" / "boardfarm_ui").exists()

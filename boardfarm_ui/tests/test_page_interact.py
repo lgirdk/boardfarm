@@ -392,3 +392,17 @@ async def test_terminal_routes_redirect_when_idle(user):
     await user.should_see("Deploy", retries=30)
     await user.open("/interact/terminal/dut/console")
     await user.should_see("Nothing is deployed")
+
+
+async def test_plugin_args_prefilled_and_captured(user, loaded_store):
+    st = get_state()
+    st.settings.plugin_args = {"ldap_credentials": "u;p"}
+    st.deployment = Deployment(lambda o: FakeRuntime())
+    await user.open("/interact")
+    await user.should_see("ldap_credentials=u;p")
+    user.find("Plugin args").clear()
+    user.find("Plugin args").type("a=1")
+    user.find("Deploy").click()
+    await user.should_see("ready")
+    assert st.settings.plugin_args == {"a": "1"}
+    await st.deployment.release()

@@ -40,6 +40,10 @@ async def page() -> None:
                 "Loaded files",
                 f"{len(store.inventories)} inventories · {len(store.envs)} environments",
             )
+            _summary(
+                "Lab setup",
+                f"Config: {state.config_path.name}" if state.config_path else "No config file",
+            )
             status = deployment_status(state)
             _summary("Deployment", "No deployment" if status == "no deployment" else status)
             if runs:
