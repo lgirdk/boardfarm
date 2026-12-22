@@ -19,6 +19,7 @@ from boardfarm_ui.deployment import (
     RedeployUnavailable,
 )
 from boardfarm_ui.state import AppState, get_state
+from boardfarm_ui.widgets.section import collapsible
 from boardfarm_ui.widgets.terminal import terminal_view
 
 if TYPE_CHECKING:
@@ -159,17 +160,7 @@ class _InteractView:
     # --- sections ---------------------------------------------------------
 
     def _section(self, key: str, title: str) -> ui.expansion:
-        """A collapsible section whose open/closed state lasts for the session."""
-        collapsed = self.state.settings.collapsed
-
-        def remember(event: Any) -> None:
-            (collapsed.discard if event.value else collapsed.add)(key)
-
-        return (
-            ui.expansion(title, value=key not in collapsed, on_value_change=remember)
-            .classes("w-full")
-            .props('header-class="text-h6 px-0"')
-        )
+        return collapsible(self.state.settings, key, title)
 
     def _release_error(self) -> None:
         d = self.deployment

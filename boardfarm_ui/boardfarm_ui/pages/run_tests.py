@@ -18,6 +18,7 @@ from boardfarm_ui.runners.base import CollectError, TestItem
 from boardfarm_ui.runs import test_states
 from boardfarm_ui.state import AppState, get_state
 from boardfarm_ui.widgets.file_picker import LocalFilePicker
+from boardfarm_ui.widgets.section import collapsible
 
 _LOG_LINES = 5000
 _TICK = 1.0
@@ -345,9 +346,10 @@ class _RunView:
             self.table = ui.table(
                 columns=_TABLE_COLUMNS, rows=[], row_key="test"
             ).classes("w-full")
-            self.log = ui.log(max_lines=_LOG_LINES).classes(
-                "w-full h-64 console-panel font-mono text-xs rounded p-2"
-            )
+            with collapsible(self.state.settings, "run-log", "Output"):
+                self.log = ui.log(max_lines=_LOG_LINES).classes(
+                    "w-full h-64 console-panel font-mono text-xs rounded p-2"
+                )
             for line in run_.lines:
                 self.log.push(line)
         self._update(run_)

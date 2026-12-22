@@ -327,3 +327,21 @@ async def test_spawn_failure_notifies_and_records_error(user, loaded_store, tmp_
     assert st.executor.active is None
     ((_, record),) = list_runs(st.results_dir)
     assert record.outcome == "error"
+
+
+async def test_live_log_is_collapsible_and_remembered(user, loaded_store, tmp_path):
+    st = _use_fake("print('hello from run')")
+    await user.open("/run")
+    user.find("Test directory").type(str(tmp_path))
+    user.find("Launch").click()
+    await user.should_see("hello from run", retries=_RETRIES)
+    (output,) = [e for e in user.find(ui.expansion).elements if e.props.get("label") == "Output"]
+    assert output.value is True
+    assert any(isinstance(c, ui.log) for c in output.descendants())
+    output.set_value(False)
+    assert "run-log" in st.settings.collapsed
+    await user.should_see("passed", retries=_RETRIES)
+    await user.open("/run")
+    await user.should_see("passed", retries=_RETRIES)
+    (output,) = [e for e in user.find(ui.expansion).elements if e.props.get("label") == "Output"]
+    assert output.value is False
