@@ -108,7 +108,8 @@ class GenieACS(LinuxDevice, ACS):
         """Boardfarm hook implementation to shutdown ACS device."""
         _LOGGER.info("Shutdown %s(%s) device", self.device_name, self.device_type)
         self._disconnect()
-        self._client.close()
+        if self._client:
+            self._client.close()
 
     # FIXME:I'm not a booting hook and I don't belong here!  # noqa: FIX001
     # BOARDFARM-4920
